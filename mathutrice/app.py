@@ -71,11 +71,19 @@ def cleanup_old_conversations():
     with DBSession(engine) as session:
         cutoff = datetime.utcnow() - timedelta(hours=24)
 
-        old_conv_ids = session.exec(
-            select(models.Conversation.conversation_id).where(
-                models.Conversation.started_at < cutoff
-            )
-        ).all()
+        old_conv_ids = []
+
+        # A conversation is old when its last message is: one resumed today is
+        # kept, however long ago it started.
+        for conv in session.exec(select(models.Conversation)).all():
+            try:
+                last_message_at = max(m.sent_at for m in conv.messages)
+            except Exception as e:
+                report_caught_exception(e)
+                continue
+
+            if last_message_at < cutoff:
+                old_conv_ids.append(conv.conversation_id)
 
         for conv_id in old_conv_ids:
             session.exec(
@@ -186,7 +194,7 @@ async def lifespan(app: FastAPI):
     seed_missing(engine)
 
     scheduler = BackgroundScheduler()
-    scheduler.add_job(cleanup_old_conversations, "interval", hours=1)
+    scheduler.add_job(cleanup_old_conversations, "interval", seconds=30)
     scheduler.start()
 
     yield
