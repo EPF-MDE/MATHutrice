@@ -67,7 +67,22 @@ def create_db_and_tables():
 # ------------------------------------------------------------------
 
 
+# The cleanup job runs outside any request, so no user is signed in there. What
+# it sends goes under this name: one "user", the job itself.
+CLEANUP_JOB = "mathutrice-cleanup"
+
+
 def cleanup_old_conversations():
+    """The scheduler's job: deletes the old conversations, in a context of its own."""
+    if not posthog_client:
+        return delete_old_conversations()
+
+    with posthog.new_context(client=posthog_client):
+        posthog.identify_context(CLEANUP_JOB)
+        delete_old_conversations()
+
+
+def delete_old_conversations():
     with DBSession(engine) as session:
         cutoff = datetime.utcnow() - timedelta(hours=24)
 

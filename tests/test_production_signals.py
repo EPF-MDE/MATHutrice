@@ -1,6 +1,7 @@
 """Production signals must not export a secret carried in LLM_BASE_URL's path,
 must export one access record per request, and must report the errors the
-chat, the scores route and the open-answer route catch.
+chat, the scores route, the open-answer route and the cleanup job catch, each
+under its own identity.
 
 Run with: uv run python -m unittest discover tests
 """
@@ -307,6 +308,23 @@ class CaughtLLMFailureReport(unittest.TestCase):
 
         self.assertEqual(response.status_code, 500)
         self.assertEqual(_exceptions(), [(EMAIL, "RuntimeError")])
+
+    def test_what_the_cleanup_job_reports_goes_under_its_own_name(self):
+        client = self.start_signals({"POSTHOG_HOST": self.posthog_host})
+
+        def fail_and_report():
+            try:
+                raise RuntimeError("cleanup")
+            except RuntimeError as e:
+                app.report_caught_exception(e)
+
+        with mock.patch.object(
+            app, "delete_old_conversations", side_effect=fail_and_report
+        ):
+            app.cleanup_old_conversations()
+        client.shutdown()
+
+        self.assertEqual(_exceptions(), [("mathutrice-cleanup", "RuntimeError")])
 
     def test_the_answer_is_the_same_with_production_signals_on_or_off(self):
         self.assertIsNone(self.start_signals(POSTHOG_UNSET))
