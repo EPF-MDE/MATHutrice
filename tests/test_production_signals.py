@@ -1,6 +1,6 @@
 """Production signals must not export a secret carried in LLM_BASE_URL's path,
 must export one access record per request, and must report the errors the
-chat and the scores route catch.
+chat, the scores route and the open-answer route catch.
 
 Run with: uv run python -m unittest discover tests
 """
@@ -287,6 +287,22 @@ class CaughtLLMFailureReport(unittest.TestCase):
             app, "build_notion_data_with_scores", side_effect=RuntimeError("scores")
         ):
             response = browser.get("/session/scores?notion_key=trigonometrie")
+        client.shutdown()
+
+        self.assertEqual(response.status_code, 500)
+        self.assertEqual(_exceptions(), [(EMAIL, "RuntimeError")])
+
+    def test_a_caught_error_on_the_open_answer_route_is_reported_with_the_users_identity(self):
+        client = self.start_signals({"POSTHOG_HOST": self.posthog_host})
+        browser = _signed_in()
+
+        with mock.patch.object(
+            app, "evaluate_answer", side_effect=RuntimeError("evaluation")
+        ):
+            response = browser.post(
+                "/session/evaluate_qro",
+                json={"question": "q", "correct_answer": "1", "user_answer": "2"},
+            )
         client.shutdown()
 
         self.assertEqual(response.status_code, 500)
