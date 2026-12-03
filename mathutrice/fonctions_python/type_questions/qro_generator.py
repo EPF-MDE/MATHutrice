@@ -12,6 +12,9 @@ La correction se fait par comparaison souple (normalisation de la chaîne)
 + un second appel Mistral en mode "correcteur" pour les cas ambigus.
 """
 
+import re
+from decimal import Decimal
+
 from mathutrice.fonctions_python.base_generator import (
     call_mistral,
     generate_test,
@@ -136,8 +139,20 @@ def normalize(s: str) -> str:
     return s
 
 
+# Un nombre décimal, écrit avec un point ou une virgule : 0.5, 0,5, -3.
+NOMBRE = re.compile(r"-?\d+(?:[.,]\d+)?")
+
+
 def is_correct_simple(user_answer: str, correct_answer: str) -> bool:
-    """Comparaison directe normalisée. Rapide, sans appel API."""
+    """Comparaison directe normalisée. Rapide, sans appel API.
+
+    Deux nombres se comparent en valeur : 0.50 vaut 0.5.
+    """
+    user_answer, correct_answer = user_answer.strip(), correct_answer.strip()
+
+    if NOMBRE.fullmatch(user_answer) and NOMBRE.fullmatch(correct_answer):
+        return Decimal(user_answer) == Decimal(correct_answer)
+
     return normalize(user_answer) == normalize(correct_answer)
 
 
