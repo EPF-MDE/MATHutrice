@@ -1,5 +1,6 @@
 """Production signals must not export a secret carried in LLM_BASE_URL's path,
-and must report the LLM failures the chat catches.
+must export one access record per request, and must report the LLM failures
+the chat catches.
 
 Run with: uv run python -m unittest discover tests
 """
@@ -163,6 +164,8 @@ class ProductionSignalsLogExport(unittest.TestCase):
         root = logging.getLogger()
         self.addCleanup(root.setLevel, root.level)
         self.addCleanup(setattr, root, "handlers", list(root.handlers))
+        access = logging.getLogger(app.ACCESS_LOGGER)
+        self.addCleanup(setattr, access, "handlers", list(access.handlers))
         # As in production, where an import-time basicConfig sets it.
         root.setLevel(logging.INFO)
 
@@ -205,6 +208,23 @@ class ProductionSignalsLogExport(unittest.TestCase):
         logging.getLogger("mathutrice.app").info("application record")
 
         self.assertIn("application record", self.exported_bodies())
+
+    def test_each_access_record_is_exported_once(self):
+        line = '127.0.0.1:5000 - "GET /session/scores HTTP/1.1" 500'
+        logging.getLogger("uvicorn.access").info(line)
+
+        self.assertEqual(self.exported_bodies().count(line), 1)
+
+    def test_each_access_record_is_exported_once_where_uvicorn_stops_it(self):
+        # As uvicorn's own logging setup leaves it, under `uvicorn mathutrice.app:app`.
+        access = logging.getLogger("uvicorn.access")
+        self.addCleanup(setattr, access, "propagate", access.propagate)
+        access.propagate = False
+        line = '127.0.0.1:5000 - "GET /upload/list HTTP/1.1" 200'
+
+        access.info(line)
+
+        self.assertEqual(self.exported_bodies().count(line), 1)
 
 
 class CaughtLLMFailureReport(unittest.TestCase):

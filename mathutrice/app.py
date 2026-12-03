@@ -99,8 +99,11 @@ posthog_client = None
 # Only the application's own records are exported. HTTP libraries log every
 # request with its full URL, and some LLM endpoints carry a secret in their URL
 # path; a list of their logger names missed httpx2 once, so third-party records
-# stay local, whatever their logger.
+# stay local, whatever their logger. uvicorn's access log is exported too, on
+# a handler of its own: one line per request, the method and path it answered
+# and its status, from which a route's requests are counted.
 _is_exportable = logging.Filter("mathutrice")
+ACCESS_LOGGER = "uvicorn.access"
 
 
 def start_production_signals():
@@ -149,6 +152,13 @@ def start_production_signals():
     handler = LoggingHandler(logger_provider=provider)
     handler.addFilter(_is_exportable)
     logging.getLogger().addHandler(handler)
+
+    # uvicorn's own logging setup stops its access records at that logger, so
+    # the root's handler never sees them. Where they do propagate, the root's
+    # filter turns them away, and each is exported once.
+    logging.getLogger(ACCESS_LOGGER).addHandler(
+        LoggingHandler(logger_provider=provider)
+    )
 
     return client, provider
 
