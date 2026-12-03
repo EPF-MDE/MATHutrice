@@ -1,6 +1,6 @@
 """Production signals must not export a secret carried in LLM_BASE_URL's path,
-must export one access record per request, and must report the LLM failures
-the chat catches.
+must export one access record per request, and must report the errors the
+chat and the scores route catch.
 
 Run with: uv run python -m unittest discover tests
 """
@@ -142,6 +142,23 @@ POSTHOG_UNSET = {
 }
 
 
+def _signed_in():
+    """A browser signed in as EMAIL. The lifespan does not run, so the test's
+    own PostHog client stays the app's."""
+    browser = TestClient(app.app)
+    browser.post("/dev/login", data={"email": EMAIL})
+    return browser
+
+
+def _exceptions():
+    """The exceptions PostHog received, as (distinct id, type)."""
+    return [
+        (e["distinct_id"], e["properties"]["$exception_list"][0]["type"])
+        for e in _PostHogStub.events
+        if e["event"] == "$exception"
+    ]
+
+
 def _ask_the_chat(question):
     """Signs in, asks the chat one question, returns its answer as streamed.
 
@@ -261,6 +278,19 @@ class CaughtLLMFailureReport(unittest.TestCase):
             exceptions[0]["properties"]["$exception_list"][0]["type"],
             "InternalServerError",
         )
+
+    def test_a_caught_error_on_the_scores_route_is_reported_with_the_users_identity(self):
+        client = self.start_signals({"POSTHOG_HOST": self.posthog_host})
+        browser = _signed_in()
+
+        with mock.patch.object(
+            app, "build_notion_data_with_scores", side_effect=RuntimeError("scores")
+        ):
+            response = browser.get("/session/scores?notion_key=trigonometrie")
+        client.shutdown()
+
+        self.assertEqual(response.status_code, 500)
+        self.assertEqual(_exceptions(), [(EMAIL, "RuntimeError")])
 
     def test_the_answer_is_the_same_with_production_signals_on_or_off(self):
         self.assertIsNone(self.start_signals(POSTHOG_UNSET))

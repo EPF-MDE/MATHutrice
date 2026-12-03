@@ -1677,6 +1677,8 @@ async def get_scores_endpoint(
         }
 
     except Exception as e:
+        report_caught_exception(e)
+
         return JSONResponse(
             status_code=500,
             content={"ok": False, "error": str(e)},
