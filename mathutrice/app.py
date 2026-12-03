@@ -1657,13 +1657,14 @@ async def get_scores_endpoint(
                     "niveau": comp.get("niveau", "basique"),
                     "score": round(score, 2),
                     "score_pct": round(score * 100),
+                    "attempts": comp.get("attempts", 0),
                 }
             )
 
-        global_score = (
-            sum(c["score"] for c in competences) / len(competences)
-            if competences
-            else 0.0
+        # Weighted by attempts: a competence worked often says more of the
+        # notion than one met once.
+        global_score = sum(c["score"] * c["attempts"] for c in competences) / sum(
+            c["attempts"] for c in competences
         )
 
         return {

@@ -135,9 +135,15 @@ def build_notion_data_with_scores(
         for row in rows
         if row.competence_id in id_to_code
     }
+    attempts_db = {
+        id_to_code[row.competence_id]: row.attempts_count
+        for row in rows
+        if row.competence_id in id_to_code
+    }
 
     for comp in notion_data["competences"]:
         comp["score"] = scores_db.get(comp["code"], 0.5)
+        comp["attempts"] = attempts_db.get(comp["code"], 0)
 
     return notion_data
 
