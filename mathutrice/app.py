@@ -8,6 +8,7 @@ from fastapi.responses import (
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.background import BackgroundTask
 from starlette.middleware.sessions import SessionMiddleware
 from pydantic import BaseModel
 from typing import List as TList, Optional
@@ -37,6 +38,8 @@ import uuid
 import json
 import hmac
 import random
+import re
+import threading
 import traceback
 from datetime import datetime, timedelta
 
@@ -815,6 +818,27 @@ async def upload_pdf(
 # ------------------------------------------------------------------
 
 
+# The page count of each PDF listed, by path, once it is known.
+PDF_PAGES = {}
+
+
+def count_pdf_pages(path):
+    """Counts a PDF's pages: its page objects, in a whole file."""
+    with open(path, "rb") as f:
+        data = f.read()
+
+    if not data.rstrip().endswith(b"%%EOF"):
+        raise ValueError(f"PDF tronqué ou corrompu : {os.path.basename(path)}")
+
+    return len(re.findall(rb"/Type\s*/Page(?!s)", data))
+
+
+def count_missing_pages(paths):
+    for path in paths:
+        if path not in PDF_PAGES:
+            PDF_PAGES[path] = count_pdf_pages(path)
+
+
 @app.get("/upload/list")
 async def list_pdfs(request: Request):
     user = get_current_user(request)
@@ -834,6 +858,7 @@ async def list_pdfs(request: Request):
     email_prefix = user["email"].replace("@", "_at_")
 
     files = []
+    paths = []
 
     for filename in os.listdir(UPLOAD_DIR):
         if not filename.endswith(".pdf"):
@@ -843,6 +868,7 @@ async def list_pdfs(request: Request):
             continue
 
         path = os.path.join(UPLOAD_DIR, filename)
+        paths.append(path)
         stat = os.stat(path)
 
         parts = filename.split("__", 1)
@@ -858,6 +884,7 @@ async def list_pdfs(request: Request):
                 "date": datetime.fromtimestamp(stat.st_mtime).strftime(
                     "%d/%m/%Y %H:%M"
                 ),
+                "pages": PDF_PAGES.get(path),
             }
         )
 
@@ -866,10 +893,15 @@ async def list_pdfs(request: Request):
         reverse=True,
     )
 
-    return {
-        "ok": True,
-        "files": files,
-    }
+    # Counting pages reads every file, so the list does not wait for it: a
+    # thread counts the missing ones once the response is sent, for the next
+    # listing.
+    return JSONResponse(
+        {"ok": True, "files": files},
+        background=BackgroundTask(
+            lambda: threading.Thread(target=count_missing_pages, args=(paths,)).start()
+        ),
+    )
 
 
 # ------------------------------------------------------------------
