@@ -55,6 +55,10 @@ DEMO_USERS = [
     ("admin@epf.fr", "Démo Admin", "Admin"),
 ]
 
+# Une conversation du compte élève de démonstration, encore sans message.
+EMPTY_CONVERSATION_EMAIL = "eleve@epf.fr"
+EMPTY_CONVERSATION_TITLE = "Conversation de démonstration"
+
 
 def _description_de(referentiel_key: str) -> str:
     """La description d'une notion, ou une erreur claire si elle manque."""
@@ -136,6 +140,38 @@ def _seed_users(session: Session) -> int:
     return inserted
 
 
+def _seed_conversations(session: Session) -> int:
+    """Insère la conversation de démonstration si elle manque. Renvoie le nombre de lignes."""
+    student = session.exec(
+        select(models.User).where(models.User.email == EMPTY_CONVERSATION_EMAIL)
+    ).one()
+
+    existing = session.exec(
+        select(models.Conversation).where(
+            models.Conversation.sso_id == student.sso_id,
+            models.Conversation.title == EMPTY_CONVERSATION_TITLE,
+        )
+    ).first()
+
+    if existing:
+        return 0
+
+    now = datetime.utcnow()
+    session.add(
+        models.Conversation(
+            conversation_id=uuid.uuid4(),
+            title=EMPTY_CONVERSATION_TITLE,
+            status="active",
+            context_type="chat_libre",
+            started_at=now,
+            updated_at=now,
+            sso_id=student.sso_id,
+        )
+    )
+
+    return 1
+
+
 def seed_missing(engine) -> None:
     """Insère les lignes de référence absentes.
 
@@ -144,6 +180,7 @@ def seed_missing(engine) -> None:
     """
     with Session(engine) as session:
         inserted = _seed_referentiel(session) + _seed_users(session)
+        inserted += _seed_conversations(session)
 
         if not inserted:
             return
