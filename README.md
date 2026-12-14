@@ -1,3 +1,22 @@
+# MATHutrice
+
+Requires the Python version in `.python-version`. From the repository root:
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+```
+
+In `.env`, set `LLM_API_KEY`. Then start the application and open
+<http://localhost:8000/dev/login>:
+
+```sh
+cd generator_test
+uvicorn app:app --port 8000
+```
+
 <<<<<<< HEAD
 <<<<<<< HEAD
 <<<<<<< HEAD

@@ -1,4 +1,4 @@
-from fastapi import FastAPI, Request, Depends, UploadFile, File
+from fastapi import FastAPI, Request, Depends, UploadFile, File, Form
 from fastapi.responses import (
     HTMLResponse,
     JSONResponse,
@@ -26,6 +26,7 @@ import shutil
 import os
 import uuid
 import json
+import hmac
 from datetime import datetime, timedelta
 
 
@@ -82,7 +83,10 @@ def cleanup_old_conversations():
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    from seed import seed_missing
+
     create_db_and_tables()
+    seed_missing(engine, demo_accounts=AUTH_MODE == "dev")
 
     scheduler = BackgroundScheduler()
     scheduler.add_job(cleanup_old_conversations, "interval", hours=1)
@@ -112,10 +116,32 @@ SESSION_SECRET = os.getenv("SESSION_SECRET")
 if not SESSION_SECRET:
     raise ValueError("SESSION_SECRET missing")
 
+AUTH_MODE = (os.getenv("AUTH_MODE") or "entra").strip().lower()
+
+if AUTH_MODE not in ("entra", "dev"):
+    raise ValueError(
+        f"AUTH_MODE invalid: {os.getenv('AUTH_MODE')!r} (expected 'entra' or 'dev')"
+    )
+
+DEV_LOGIN_KEY = (os.getenv("DEV_LOGIN_KEY") or "").strip() or None
+
+if AUTH_MODE == "dev":
+    key_status = "défini" if DEV_LOGIN_KEY else "non défini"
+    print(
+        "WARNING: AUTH_MODE=dev, connexion de développement active "
+        "(aucune authentification, ne jamais utiliser en production), "
+        f"DEV_LOGIN_KEY {key_status}"
+    )
+elif DEV_LOGIN_KEY:
+    print("WARNING: DEV_LOGIN_KEY défini mais ignoré (AUTH_MODE=entra)")
+
+# Refuse de démarrer sans LLM_BASE_URL, LLM_API_KEY et LLM_MODEL.
+from fonctions_python import llm_client  # noqa: E402, F401
+
 app.add_middleware(
         SessionMiddleware,
         secret_key=SESSION_SECRET,
-        https_only=True,
+        https_only=AUTH_MODE != "dev",
         same_site="lax",
         max_age=3600,
 )
@@ -135,6 +161,8 @@ app.mount(
 )
 
 templates = Jinja2Templates(directory=os.path.join(BASE_DIR, "templates"))
+templates.env.globals["auth_mode"] = AUTH_MODE
+templates.env.globals["dev_login_key_set"] = bool(DEV_LOGIN_KEY)
 
 UPLOAD_DIR = os.path.join(BASE_DIR, "rag_documents")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
@@ -149,16 +177,26 @@ CLIENT_ID = os.getenv("CLIENT_ID")
 CLIENT_SECRET = os.getenv("CLIENT_SECRET")
 TENANT_ID = os.getenv("TENANT_ID")
 
-if not CLIENT_ID:
-    raise ValueError("CLIENT_ID missing")
+if AUTH_MODE == "entra":
+    if not CLIENT_ID:
+        raise ValueError("CLIENT_ID missing")
 
-if not CLIENT_SECRET:
-    raise ValueError("CLIENT_SECRET missing")
+    if not CLIENT_SECRET:
+        raise ValueError("CLIENT_SECRET missing")
 
-if not TENANT_ID:
-    raise ValueError("TENANT_ID missing")
+    if not TENANT_ID:
+        raise ValueError("TENANT_ID missing")
 
-REDIRECT_URL = "https://mathutrice-preprod.mde.epf.fr/auth"
+REDIRECT_URL = os.getenv("REDIRECT_URL")
+POST_LOGOUT_REDIRECT_URL = os.getenv("POST_LOGOUT_REDIRECT_URL")
+
+if AUTH_MODE == "entra":
+    if not REDIRECT_URL:
+        raise ValueError("REDIRECT_URL missing")
+
+    if not POST_LOGOUT_REDIRECT_URL:
+        raise ValueError("POST_LOGOUT_REDIRECT_URL missing")
+
 SCOPE = ["User.Read"]
 AUTHORITY = f"https://login.microsoftonline.com/{TENANT_ID}"
 
@@ -186,12 +224,72 @@ def get_current_user(request: Request):
 
 
 # ------------------------------------------------------------------
+# Sign-in helpers
+# ------------------------------------------------------------------
+
+
+def is_allowed_email(email: Optional[str]) -> bool:
+    return bool(email) and email.endswith(("@epfedu.fr", "@epf.fr"))
+
+
+def sign_in(
+    request: Request,
+    session: Session,
+    email: str,
+    name: str,
+    role: Optional[str] = None,
+) -> str:
+    now = datetime.utcnow()
+
+    user = session.exec(
+        select(models.User).where(models.User.email == email)
+    ).first()
+
+    from fonctions_python.session_generator import init_progressions_for_user
+
+    if user:
+        user.last_active = now
+        if role:
+            user.role = role
+
+    else:
+        user = models.User(
+            sso_id=uuid.uuid4(),
+            name=name,
+            email=email,
+            role=role or "Student",
+            created_at=now,
+            last_active=now,
+        )
+
+    session.add(user)
+    session.commit()
+
+    init_progressions_for_user(user.sso_id, session)
+
+    request.session["user"] = {
+        "email": email,
+        "name": name,
+        "role": user.role,
+        "impersonate": False,
+    }
+
+    if user.role in ("Teacher", "Admin"):
+        return "/teacher"
+
+    return "/"
+
+
+# ------------------------------------------------------------------
 # LOGIN
 # ------------------------------------------------------------------
 
 
 @app.get("/test_login")
 async def login(request: Request):
+    if AUTH_MODE == "dev":
+        return RedirectResponse("/dev/login")
+
     msal_app = get_msal_app()
 
     #state en prod à activer dans /auth en prod
@@ -211,11 +309,104 @@ async def login(request: Request):
 
 
 # ------------------------------------------------------------------
+# DEV LOGIN (AUTH_MODE=dev)
+# ------------------------------------------------------------------
+
+
+DEV_ROLES = {"student": "Student", "teacher": "Teacher", "admin": "Admin"}
+
+
+def name_from_email(email: str) -> str:
+    local_part = email.split("@")[0]
+    return local_part.replace(".", " ").replace("_", " ").title()
+
+
+async def dev_login_page(
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    users = session.exec(
+        select(models.User).order_by(models.User.name, models.User.email)
+    ).all()
+
+    users_by_role = {role: [] for role in DEV_ROLES.values()}
+
+    for user in users:
+        users_by_role.setdefault(user.role, []).append(user)
+
+    return templates.TemplateResponse(
+        "dev_login.html",
+        {
+            "request": request,
+            "users_by_role": users_by_role,
+            "roles": list(DEV_ROLES.values()),
+            "current_user": get_current_user(request),
+            "key_required": bool(DEV_LOGIN_KEY),
+        },
+    )
+
+
+async def dev_login(
+    request: Request,
+    email: str = Form(...),
+    name: Optional[str] = Form(None),
+    role: Optional[str] = Form(None),
+    key: Optional[str] = Form(None),
+    session: Session = Depends(get_session),
+):
+    if DEV_LOGIN_KEY and not hmac.compare_digest(
+        (key or "").encode(), DEV_LOGIN_KEY.encode()
+    ):
+        return HTMLResponse(
+            "<h2>🔒 Clé invalide</h2><p>Clé de connexion requise.</p>",
+            status_code=401,
+        )
+
+    email = email.strip()
+
+    if not is_allowed_email(email):
+        return HTMLResponse(
+            """
+            <h2>⛔ Accès refusé</h2>
+            <p>Adresse EPF obligatoire.</p>
+            """,
+            status_code=403,
+        )
+
+    role = (role or "").strip()
+
+    if role:
+        role = DEV_ROLES.get(role.lower())
+
+        if not role:
+            return HTMLResponse(
+                "<h2>❌ Rôle invalide</h2><p>Student, Teacher ou Admin.</p>",
+                status_code=400,
+            )
+
+    name = name.strip() if name else ""
+
+    if not name:
+        user = session.exec(
+            select(models.User).where(models.User.email == email)
+        ).first()
+        name = user.name if user else name_from_email(email)
+
+    redirect_path = sign_in(request, session, email, name, role)
+
+    return RedirectResponse(redirect_path, status_code=303)
+
+
+if AUTH_MODE == "dev":
+    app.get("/dev/login", response_class=HTMLResponse)(dev_login_page)
+    app.post("/dev/login")(dev_login)
+
+
+# ------------------------------------------------------------------
 # AUTH CALLBACK
 # ------------------------------------------------------------------
 
 
-@app.get("/auth")
 async def auth_callback(
     request: Request,
     code: str = None,
@@ -262,7 +453,7 @@ async def auth_callback(
     claims = result.get("id_token_claims", {})
     email = claims.get("email") or claims.get("preferred_username")
 
-    if not email or not email.endswith(("@epfedu.fr", "@epf.fr")):
+    if not is_allowed_email(email):
         return HTMLResponse(
             """
             <h2>⛔ Accès refusé</h2>
@@ -272,51 +463,14 @@ async def auth_callback(
         )
 
     name = claims.get("name", "Unknown User")
-    now = datetime.utcnow()
 
-    existing_user = session.exec(
-        select(models.User).where(models.User.email == email)
-    ).first()
+    redirect_path = sign_in(request, session, email, name)
 
-    from fonctions_python.session_generator import init_progressions_for_user
+    return RedirectResponse(redirect_path, status_code=302)
 
-    if existing_user:
-        existing_user.last_active = now
-        session.add(existing_user)
-        session.commit()
 
-        init_progressions_for_user(existing_user.sso_id, session)
-
-        role = existing_user.role
-
-    else:
-        new_user = models.User(
-            sso_id=uuid.uuid4(),
-            name=name,
-            email=email,
-            role="Student",
-            created_at=now,
-            last_active=now,
-        )
-
-        session.add(new_user)
-        session.commit()
-
-        init_progressions_for_user(new_user.sso_id, session)
-
-        role = "Student"
-
-    request.session["user"] = {
-        "email": email,
-        "name": name,
-        "role": role,
-        "impersonate": False,
-    }
-
-    if role in ("Teacher", "Admin"):
-        return RedirectResponse("/teacher", status_code=302)
-
-    return RedirectResponse("/", status_code=302)
+if AUTH_MODE == "entra":
+    app.get("/auth")(auth_callback)
 
 
 # ------------------------------------------------------------------
@@ -328,11 +482,14 @@ async def auth_callback(
 async def logout(request: Request):
     request.session.clear()
 
+    if AUTH_MODE == "dev":
+        return RedirectResponse("/")
+
     logout_url = (
         f"https://login.microsoftonline.com/"
         f"{TENANT_ID}/oauth2/v2.0/logout"
         f"?post_logout_redirect_uri="
-        f"https://mathutrice-preprod.mde.epf.fr/test_login"
+        f"{POST_LOGOUT_REDIRECT_URL}"
     )
 
     return RedirectResponse(logout_url)
@@ -1603,7 +1760,7 @@ async def feedback_endpoint(
     data: FeedbackRequest,
     session: Session = Depends(get_session),
 ):
-    from fonctions_python.base_generator import client, MODEL
+    from fonctions_python.llm_client import client, MODEL
     from lacune_evaluation.LLM_as_Evaluator import diagnostiquer_depuis_competence
 
     user = get_current_user(request)
@@ -1636,7 +1793,7 @@ async def feedback_endpoint(
             "Ne donne JAMAIS la bonne reponse. Utilise le tu. Sois concis. Pas de JSON ni balises.\n"
         )
 
-        response = client.chat.complete(
+        response = client.chat.completions.create(
             model=MODEL,
             messages=[{"role": "user", "content": prompt}],
         )
