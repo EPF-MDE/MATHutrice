@@ -21,7 +21,7 @@ import re
 import json
 import logging
 
-from mathutrice.fonctions_python.llm_client import client, MODEL
+from mathutrice.llm_client import client, MODEL
 
 # from main import REFERENTIEL
 

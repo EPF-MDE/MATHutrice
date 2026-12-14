@@ -16,7 +16,7 @@ from datetime import datetime
 from sqlmodel import Session, select
 
 from mathutrice import models
-from mathutrice.fonctions_python.main import REFERENTIEL
+from mathutrice.referentiel import REFERENTIEL
 
 # Le REFERENTIEL porte le nom de chaque notion, pas sa description. Ajouter une
 # notion là-bas oblige donc à l'ajouter ici : _description_de() le rappelle
