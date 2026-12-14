@@ -339,7 +339,7 @@ def verify_question(q: dict) -> dict:
     try:
         result = verifiers[question_type](question, options, answer)
     except Exception as e:
-        logger.warning(f"Erreur inattendue dans verify_{question_type} : {e}")
+        logger.warning(f"Erreur inattendue dans verify_{question_type} : {type(e).__name__}")
         result = {"status": "unverifiable", "reason": f"Erreur interne : {e}"}
 
     # Log du résultat
@@ -347,7 +347,7 @@ def verify_question(q: dict) -> dict:
     if status == "correct":
         logger.info(f"✅ Vérifié correct")
     elif status == "wrong":
-        logger.warning(f"⚠  Réponse corrigée : '{answer}' → '{result.get('computed_answer')}'")
+        logger.warning(f"⚠  Réponse corrigée ({question_type})")
     else:
         logger.debug(f"🔵 Non vérifiable : {result.get('reason', '')}")
 
@@ -369,10 +369,7 @@ def apply_verification(q: dict) -> dict:
 
     elif result["status"] == "wrong":
         corrected = {**q, "answer": result["computed_answer"], "verified": True, "corrected": True}
-        logger.warning(
-            f"Question corrigée automatiquement : "
-            f"'{q['answer']}' → '{result['computed_answer']}'"
-        )
+        logger.warning("Question corrigée automatiquement")
         return corrected
 
     else:  # unverifiable

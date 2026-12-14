@@ -93,7 +93,8 @@ def parse_and_validate(raw: str) -> dict:
 
     if not isinstance(answer, str) or answer.strip() not in options:
         raise ValueError(
-            f"'answer' doit être identique à l'une des options. Reçu : '{answer}'"
+            f"'answer' doit être identique à l'une des options. "
+            f"Reçu : {type(answer).__name__}, {len(str(answer))} caractères"
         )
 
     return {"question": question, "options": options, "answer": answer.strip()}

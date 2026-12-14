@@ -23,9 +23,21 @@ from mathutrice import models
 from mathutrice.referentiel import REFERENTIEL
 from mathutrice.seed import seed_missing
 import msal
+import posthog
+from posthog import Posthog
+from opentelemetry.sdk._logs import (
+    LoggerProvider,
+    LoggingHandler,
+    LogRecordProcessor,
+)
+from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
+from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
+from opentelemetry.sdk.resources import Resource
 import uvicorn
 import shutil
 import os
+import re
+import logging
 import uuid
 import json
 import hmac
@@ -60,7 +72,22 @@ def create_db_and_tables():
 # ------------------------------------------------------------------
 
 
+# The cleanup job runs outside any request, so no user is signed in there. What
+# it sends goes under this name: one "user", the job itself.
+CLEANUP_JOB = "mathutrice-cleanup"
+
+
 def cleanup_old_conversations():
+    """The scheduler's job: deletes the old conversations, in a context of its own."""
+    if not posthog_client:
+        return delete_old_conversations()
+
+    with posthog.new_context(client=posthog_client):
+        posthog.identify_context(CLEANUP_JOB)
+        delete_old_conversations()
+
+
+def delete_old_conversations():
     with DBSession(engine) as session:
         cutoff = datetime.utcnow() - timedelta(hours=24)
 
@@ -83,8 +110,137 @@ def cleanup_old_conversations():
         session.commit()
 
 
+# ------------------------------------------------------------------
+# Production signals — PostHog, off unless POSTHOG_PROJECT_TOKEN is set
+# ------------------------------------------------------------------
+
+posthog_client = None
+
+# Only the application's own records are exported. HTTP libraries log every
+# request with its full URL, and some LLM endpoints carry a secret in their URL
+# path; a list of their logger names missed httpx2 once, so third-party records
+# stay local, whatever their logger. uvicorn's access log is exported too, on
+# a handler of its own: one line per request, the method and path it answered
+# and its status, from which a route's requests are counted.
+_is_exportable = logging.Filter("mathutrice")
+ACCESS_LOGGER = "uvicorn.access"
+
+# Entra sends the user back to /auth?code=…&state=…, and uvicorn logs that line
+# like any other. A query string ends at the first whitespace.
+_QUERY_STRING = re.compile(r"\?\S+")
+
+
+def _without_query_strings(value):
+    """The value of a log's body or attribute, its URLs cut at the "?"."""
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+
+    if isinstance(value, dict):
+        return {k: _without_query_strings(v) for k, v in value.items()}
+
+    if isinstance(value, (list, tuple)):
+        return [_without_query_strings(v) for v in value]
+
+    return _QUERY_STRING.sub("?[redacted]", str(value))
+
+
+class _QueryStringRedactor(LogRecordProcessor):
+    """Redacts every exported record, whichever logger and handler carry it.
+
+    It sits on the provider, ahead of the exporter, so a handler added later
+    is covered too. The lines the host keeps locally are unchanged.
+    """
+
+    def on_emit(self, log_record):
+        record = log_record.log_record
+        record.body = _without_query_strings(record.body)
+        record.attributes = _without_query_strings(dict(record.attributes or {}))
+
+    def shutdown(self):
+        pass
+
+    def force_flush(self, timeout_millis=30000):
+        return True
+
+
+def start_production_signals():
+    """Starts PostHog error tracking and log forwarding.
+
+    Returns the PostHog client and the log provider, or (None, None) when
+    POSTHOG_PROJECT_TOKEN is unset.
+    """
+    token = (os.getenv("POSTHOG_PROJECT_TOKEN") or "").strip()
+
+    if not token:
+        return None, None
+
+    host = (os.getenv("POSTHOG_HOST") or "").strip().rstrip("/")
+    environment = (os.getenv("POSTHOG_ENVIRONMENT") or "").strip()
+
+    if not host:
+        raise ValueError("POSTHOG_HOST missing")
+
+    if not environment:
+        raise ValueError("POSTHOG_ENVIRONMENT missing")
+
+    client = Posthog(
+        token,
+        host=host,
+        enable_exception_autocapture=True,
+        super_properties={"environment": environment},
+    )
+
+    provider = LoggerProvider(
+        resource=Resource.create(
+            {
+                "service.name": "mathutrice",
+                "deployment.environment": environment,
+            }
+        )
+    )
+    # Processors run in the order they are added: redact, then export.
+    provider.add_log_record_processor(_QueryStringRedactor())
+    provider.add_log_record_processor(
+        BatchLogRecordProcessor(
+            OTLPLogExporter(
+                endpoint=f"{host}/i/v1/logs",
+                headers={"Authorization": f"Bearer {token}"},
+            )
+        )
+    )
+    handler = LoggingHandler(logger_provider=provider)
+    handler.addFilter(_is_exportable)
+    logging.getLogger().addHandler(handler)
+
+    # uvicorn's own logging setup stops its access records at that logger, so
+    # the root's handler never sees them. Where they do propagate, the root's
+    # filter turns them away, and each is exported once.
+    logging.getLogger(ACCESS_LOGGER).addHandler(
+        LoggingHandler(logger_provider=provider)
+    )
+
+    return client, provider
+
+
+def report_caught_exception(exception):
+    """Reports an exception the code catches and answers for itself.
+
+    The request's context captures only an exception that leaves it, so one
+    caught on the way never reaches Error tracking unless it is reported here.
+    The report carries the context's identity, like any other. Does nothing
+    when POSTHOG_PROJECT_TOKEN is unset.
+    """
+    if posthog_client:
+        posthog_client.capture_exception(exception)
+
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    global posthog_client
+
+    posthog_client, log_provider = start_production_signals()
+
     create_db_and_tables()
     seed_missing(engine, demo_accounts=AUTH_MODE == "dev")
 
@@ -95,6 +251,12 @@ async def lifespan(app: FastAPI):
     yield
 
     scheduler.shutdown()
+
+    if posthog_client:
+        posthog_client.shutdown()
+
+    if log_provider:
+        log_provider.shutdown()
 
 
 # ------------------------------------------------------------------
@@ -163,6 +325,23 @@ from mathutrice.fonctions_python.type_questions.qro_generator import (  # noqa: 
 from mathutrice.lacune_evaluation.LLM_as_Evaluator import (  # noqa: E402
     diagnostiquer_depuis_competence,
 )
+
+
+# Added before SessionMiddleware, so it runs inside it and reads the session.
+# An exception leaving the context is captured, then raised again.
+@app.middleware("http")
+async def posthog_context(request: Request, call_next):
+    if not posthog_client:
+        return await call_next(request)
+
+    with posthog.new_context(client=posthog_client):
+        user = request.session.get("user")
+
+        if user and user.get("email"):
+            posthog.identify_context(user["email"])
+
+        return await call_next(request)
+
 
 app.add_middleware(
         SessionMiddleware,
@@ -1068,14 +1247,7 @@ async def chat_stream_endpoint(
 
     full_response = []
 
-    def generate():
-        for chunk in chat_stream_with_history(history):
-            full_response.append(chunk)
-            yield f"data: {chunk}\n\n"
-
-        yield f"data: [CONV_ID:{conversation_id}]\n\n"
-        yield "data: [DONE]\n\n"
-
+    def save_answer():
         assistant_msg = models.Message(
             message_id=uuid.uuid4(),
             role="assistant",
@@ -1097,6 +1269,24 @@ async def chat_stream_endpoint(
             session.add(conv)
 
         session.commit()
+
+    def generate():
+        for chunk in chat_stream_with_history(
+            history, report_failure=report_caught_exception
+        ):
+            full_response.append(chunk)
+            yield f"data: {chunk}\n\n"
+
+        yield f"data: [CONV_ID:{conversation_id}]\n\n"
+        yield "data: [DONE]\n\n"
+
+        # The response has started, so the request's context is closed and no
+        # longer captures what leaves here.
+        try:
+            save_answer()
+        except Exception as e:
+            report_caught_exception(e)
+            raise
 
     return StreamingResponse(
         generate(),
@@ -1540,6 +1730,8 @@ async def get_scores_endpoint(
         }
 
     except Exception as e:
+        report_caught_exception(e)
+
         return JSONResponse(
             status_code=500,
             content={"ok": False, "error": str(e)},
@@ -1747,6 +1939,8 @@ async def evaluate_qro_endpoint(
         }
 
     except Exception as e:
+        report_caught_exception(e)
+
         return JSONResponse(status_code=500, content={"ok": False, "error": str(e)})
 
 

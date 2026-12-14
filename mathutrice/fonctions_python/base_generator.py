@@ -48,13 +48,15 @@ def clean_json(raw: str) -> str:
 def parse_json(raw: str) -> dict:
     """
     Nettoie puis parse la réponse brute en dict Python.
-    Lève ValueError avec un message clair si le JSON est invalide.
+    Lève ValueError avec un message clair si le JSON est invalide. Ce message
+    part dans les logs exportés : il ne cite pas la réponse, qui peut reprendre
+    celle d'un étudiant.
     """
     cleaned = clean_json(raw)
     try:
         data = json.loads(cleaned)
     except json.JSONDecodeError as e:
-        raise ValueError(f"JSON invalide : {e} | Reçu : {cleaned[:200]}")
+        raise ValueError(f"JSON invalide : {e} | Reçu : {len(cleaned)} caractères")
 
     if not isinstance(data, dict):
         raise ValueError("La réponse n'est pas un objet JSON.")
