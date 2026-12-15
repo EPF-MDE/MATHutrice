@@ -343,12 +343,17 @@ async def posthog_context(request: Request, call_next):
         return await call_next(request)
 
 
+# A session ends after 6 hours without a request, as EPF's IT manager set it:
+# the cookie is signed again on every response, so the limit counts from the
+# last request, not from the sign-in.
+SESSION_IDLE_SECONDS = 6 * 3600
+
 app.add_middleware(
         SessionMiddleware,
         secret_key=SESSION_SECRET,
         https_only=AUTH_MODE != "dev",
         same_site="lax",
-        max_age=3600,
+        max_age=SESSION_IDLE_SECONDS,
 )
 
 

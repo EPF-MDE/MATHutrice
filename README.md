@@ -74,6 +74,10 @@ The LLM defaults in `.env.example` use the Mistral API: get a key at
 <https://console.mistral.ai> (a free account works). Any other OpenAI-compatible
 endpoint works by changing the three `LLM_*` variables.
 
+A session ends after 6 hours without a request, so that a browser left open
+cannot be used by someone else; it is set by `SESSION_IDLE_SECONDS` in
+`mathutrice/app.py`, not by a variable.
+
 No key belongs in the repository. `.env` is not committed; `.env.example` holds
 names and placeholders only.
 
