@@ -8,8 +8,17 @@ from pathlib import Path
 
 BASELINE = Path("lint-rules/comments-baseline.json")
 FOLDERS = ("mathutrice", "tests", "scripts")
-PYTHON_DIRECTIVE = re.compile(r"#\s*(noqa|type:\s*ignore|pragma|fmt:|ruff:|mypy:)")
-SHELL_DIRECTIVE = re.compile(r"#\s*shellcheck ")
+NOQA = r"noqa(:\s*[A-Z]+\d+([,\s]+[A-Z]+\d+)*)?"
+PYTHON_DIRECTIVE = re.compile(
+    rf"(#\s*({NOQA}|ruff:\s*({NOQA}|isort:\s*\w+)|fmt:\s*(on|off|skip)"
+    r"|type:\s*ignore(\[[\w\s,-]+\])?|pragma:\s*no \w+"
+    r"""|mypy:\s*[\w-]+(\s*=\s*("[^"]*"|\S+))?)\s*)+"""
+)
+SHELL_DIRECTIVE = re.compile(r"#\s*shellcheck(\s+[\w-]+=\S+)+\s*")
+SHELL_COMMENT = re.compile(
+    r"""\\.|'[^']*'|"(?:\\.|[^"\\])*"|\$\{[^}]*\}|(?<![^\s;&|()])(#[^\n]*)""",
+    re.DOTALL,
+)
 DOCSTRING_OWNERS = (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
 
 
@@ -19,7 +28,7 @@ def python_comments(source: str) -> int:
         1
         for token in tokens
         if token.type == tokenize.COMMENT
-        and not PYTHON_DIRECTIVE.match(token.string)
+        and not PYTHON_DIRECTIVE.fullmatch(token.string)
         and not (token.start == (1, 0) and token.string.startswith("#!"))
     )
     docstrings = sum(
@@ -31,13 +40,12 @@ def python_comments(source: str) -> int:
 
 
 def shell_comments(source: str) -> int:
-    lines = source.splitlines()
-    if lines and lines[0].startswith("#!"):
-        lines = lines[1:]
     return sum(
         1
-        for line in lines
-        if line.lstrip().startswith("#") and not SHELL_DIRECTIVE.match(line.lstrip())
+        for match in SHELL_COMMENT.finditer(source)
+        if match[1]
+        and not SHELL_DIRECTIVE.fullmatch(match[1])
+        and not (match.start() == 0 and match[1].startswith("#!"))
     )
 
 
