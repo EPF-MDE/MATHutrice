@@ -9,7 +9,7 @@ from urllib.parse import unquote
 import msal
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from sqlmodel import select
+from sqlmodel import func, select
 
 from mathutrice import models, settings
 from mathutrice.database import Session, get_session
@@ -118,24 +118,52 @@ def name_from_email(email: str) -> str:
     return local_part.replace(".", " ").replace("_", " ").title()
 
 
+DEV_USERS_PER_ROLE = 50
+
+
+def dev_login_users(session: Session, search: str) -> list[dict]:
+    totals = dict.fromkeys(DEV_ROLES.values(), 0) | dict(
+        session.exec(
+            select(models.User.role, func.count())
+            .group_by(models.User.role)
+            .order_by(models.User.role)
+        ).all()
+    )
+    groups = []
+
+    for role, total in totals.items():
+        matching = select(models.User).where(
+            models.User.role == role,
+            models.User.email.icontains(search, autoescape=True),
+        )
+        users = session.exec(
+            matching.order_by(
+                models.User.last_active.desc().nulls_last(),
+                models.User.name,
+                models.User.email,
+            ).limit(DEV_USERS_PER_ROLE)
+        ).all()
+        found = session.exec(
+            select(func.count()).select_from(matching.subquery())
+        ).one()
+        groups.append({"role": role, "total": total, "found": found, "users": users})
+
+    return groups
+
+
 async def dev_login_page(
     request: Request,
+    q: str = "",
     session: Session = Depends(get_session),
 ):
-    users = session.exec(
-        select(models.User).order_by(models.User.name, models.User.email)
-    ).all()
-
-    users_by_role = {role: [] for role in DEV_ROLES.values()}
-
-    for user in users:
-        users_by_role.setdefault(user.role, []).append(user)
+    search = q.strip()
 
     return templates.TemplateResponse(
         "dev_login.html",
         {
             "request": request,
-            "users_by_role": users_by_role,
+            "groups": dev_login_users(session, search),
+            "search": search,
             "roles": list(DEV_ROLES.values()),
             "current_user": get_current_user(request),
             "key_required": bool(settings.DEV_LOGIN_KEY),

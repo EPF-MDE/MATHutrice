@@ -173,6 +173,10 @@ banner shows on every application page while it is on.
 `DEV_LOGIN_KEY` narrows who can reach the `/dev/login` page: when it is set, the
 page asks for it and refuses the sign-in without it.
 
+The page shows each role's total and at most 50 of its users, those who signed
+in most recently first. Search by email to find any other; a search matches any
+part of the address, whatever the case.
+
 **`SESSION_SECRET` is the real gate, not `DEV_LOGIN_KEY`.** The session cookie
 is signed with `SESSION_SECRET`; anyone who knows its value can forge a cookie
 for any user and any role, and never sees the sign-in page at all. Leaving the

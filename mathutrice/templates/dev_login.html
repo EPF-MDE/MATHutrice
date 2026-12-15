@@ -56,7 +56,8 @@
     .user-btn:hover { border-color: var(--purple-light); }
     .user-email { color: var(--text-muted); font-size: 12px; margin-left: 8px; }
 
-    .empty { color: var(--text-muted); font-size: 13px; }
+    .empty, .limit { color: var(--text-muted); font-size: 13px; }
+    .limit { margin-bottom: 12px; }
 
     label { display: block; font-size: 13px; color: var(--text-muted); margin: 12px 0 4px; }
 
@@ -89,12 +90,23 @@
     </section>
     {% endif %}
 
-    {% for role, users in users_by_role.items() %}
     <section class="card">
-      <h2>{{ role }} ({{ users | length }})</h2>
-      {% if users %}
+      <form method="get">
+        <label for="q">Rechercher par email</label>
+        <input id="q" name="q" type="search" value="{{ search }}">
+        <button type="submit" class="submit">Rechercher</button>
+      </form>
+    </section>
+
+    {% for group in groups %}
+    <section class="card">
+      <h2>{{ group.role }} ({{ group.total }})</h2>
+      {% if group.users | length < group.found %}
+      <p class="limit">{{ group.users | length }} affichés sur {{ group.found }}, les derniers connectés d'abord. Cherchez un email pour trouver les autres.</p>
+      {% endif %}
+      {% if group.users %}
       <ul class="users">
-        {% for user in users %}
+        {% for user in group.users %}
         <li>
           <form method="post" action="/dev/login">
             <input type="hidden" name="email" value="{{ user.email }}">
@@ -106,7 +118,7 @@
         {% endfor %}
       </ul>
       {% else %}
-      <p class="empty">Aucun utilisateur.</p>
+      <p class="empty">{% if group.total %}Aucun email ne correspond.{% else %}Aucun utilisateur.{% endif %}</p>
       {% endif %}
     </section>
     {% endfor %}

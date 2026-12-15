@@ -4,7 +4,7 @@ import re
 import subprocess
 import sys
 from base64 import b64decode
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
@@ -108,7 +108,7 @@ def test_the_page_groups_the_users_by_role_and_counts_them(browser, add_user):
     ]
 
 
-def test_the_users_are_ordered_by_name_then_email(browser, add_user):
+def test_users_active_at_the_same_time_are_ordered_by_name_then_email(browser, add_user):
     add_user("1@epf.fr", name="Zoe")
     add_user("3@epf.fr", name="Bob")
     add_user("2@epf.fr", name="Bob")
@@ -122,10 +122,105 @@ def test_the_users_are_ordered_by_name_then_email(browser, add_user):
     ]
 
 
+def listed(browser, **query):
+    page = browser.get("/dev/login", params=query).text
+    return re.findall(r'name="email" value="(.*?)"', page)
+
+
+@pytest.fixture
+def a_thousand_students(db):
+    from mathutrice import models
+
+    db.add_all(
+        models.User(
+            sso_id=uuid4(),
+            created_at=LONG_AGO,
+            last_active=LONG_AGO + timedelta(minutes=n),
+            role="Student",
+            email=f"eleve{n:04}@epfedu.fr",
+            name=f"Eleve {(n * 7) % 1000:04}",
+        )
+        for n in range(1000)
+    )
+    db.commit()
+
+
+def test_a_role_lists_its_50_most_recently_active_users(
+    browser, add_user, a_thousand_students
+):
+    add_user("prof@epf.fr", role="Teacher")
+
+    assert listed(browser) == [
+        *(f"eleve{n:04}@epfedu.fr" for n in range(999, 949, -1)),
+        "prof@epf.fr",
+    ]
+
+
+def test_a_role_shows_its_total_and_how_many_are_listed(browser, a_thousand_students):
+    page = browser.get("/dev/login").text
+
+    assert "Student (1000)" in headings(page)
+    assert "50 affichés sur 1000" in page
+
+
+def test_a_search_by_email_finds_any_student(browser, a_thousand_students):
+    assert listed(browser, q="eleve0003@epfedu.fr") == ["eleve0003@epfedu.fr"]
+    assert listed(browser, q=" ELEVE0003 ") == ["eleve0003@epfedu.fr"]
+
+
+def test_a_search_lists_50_per_role_and_keeps_the_totals(
+    browser, add_user, a_thousand_students
+):
+    add_user("eleve09@epf.fr", role="Teacher")
+    add_user("prof@epf.fr", role="Teacher")
+
+    page = browser.get("/dev/login", params={"q": "eleve09"}).text
+
+    assert headings(page)[:2] == ["Student (1000)", "Teacher (2)"]
+    assert "50 affichés sur 100" in page
+    assert len(listed(browser, q="eleve09")) == 51
+
+
+@pytest.mark.parametrize("q", ["%", "_", "personne"])
+def test_a_search_is_plain_text_and_may_find_nobody(browser, add_user, q):
+    add_user("alice@epf.fr")
+
+    assert listed(browser, q=q) == []
+    assert headings(browser.get("/dev/login", params={"q": q}).text)[0] == "Student (1)"
+
+
+def test_an_empty_search_lists_everyone(browser, add_user):
+    add_user("alice@epf.fr")
+
+    assert listed(browser, q="  ") == ["alice@epf.fr"]
+
+
+def test_a_user_who_never_signed_in_comes_last(browser, db, add_user):
+    from mathutrice import models
+
+    add_user("new@epf.fr", name="Aaron")
+    user = db.exec(select(models.User)).one()
+    user.last_active = None
+    db.add(user)
+    db.commit()
+    add_user("old@epf.fr", name="Zoe")
+
+    assert listed(browser) == ["old@epf.fr", "new@epf.fr"]
+
+
+def test_the_search_stays_in_its_field_and_never_carries_the_key(browser, key_set):
+    page = browser.get("/dev/login", params={"q": '"><script>'}).text
+    [form] = re.findall(r'<form method="get".*?</form>', page, re.DOTALL)
+
+    assert 'value="&#34;&gt;&lt;script&gt;"' in form
+    assert "action=" not in form
+
+
 def test_a_listed_user_is_signed_in_by_their_email_alone(browser, add_user):
     add_user("alice@epf.fr")
 
-    forms = re.findall(r"<form.*?</form>", browser.get("/dev/login").text, re.DOTALL)
+    page = browser.get("/dev/login").text
+    forms = re.findall(r'<form method="post".*?</form>', page, re.DOTALL)
 
     assert re.findall(r'name="(.*?)"', forms[0]) == ["email"]
 
