@@ -1,4 +1,5 @@
 import os
+import re
 import shutil
 from datetime import datetime
 from typing import List as TList
@@ -12,6 +13,10 @@ from mathutrice.auth import get_current_user
 router = APIRouter()
 
 os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
+
+
+def _stored_name(text):
+    return re.sub(r"[/\\]", "_", text)
 
 
 @router.post("/upload/pdf")
@@ -41,7 +46,7 @@ async def upload_pdf(
         if file.content_type != "application/pdf":
             continue
 
-        filename = f"{email_prefix}__{file.filename}"
+        filename = _stored_name(f"{email_prefix}__{file.filename}")
         dest = os.path.join(settings.UPLOAD_DIR, filename)
 
         with open(dest, "wb") as f:
@@ -72,7 +77,7 @@ async def list_pdfs(request: Request):
             content={"detail": "Accès refusé"},
         )
 
-    email_prefix = user["email"].replace("@", "_at_")
+    email_prefix = _stored_name(user["email"].replace("@", "_at_"))
 
     files = []
 
