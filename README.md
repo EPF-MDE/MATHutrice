@@ -384,7 +384,8 @@ tests/                 the test suite
 ```
 
 Package boundaries are machine-checked: a name starting with `_` cannot be
-imported from outside its package, and packages may not form an import cycle.
+imported from outside its package, and packages and loose modules may not form
+an import cycle.
 Read [`mathutrice/README.md`](mathutrice/README.md) before adding a package or
 importing across one, and run the checks with:
 
