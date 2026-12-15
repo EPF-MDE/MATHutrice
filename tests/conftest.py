@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlmodel import Session, SQLModel, create_engine, text
+from sqlmodel import Session, create_engine, text
 
 TEST_SETTINGS = {
     "PYTHON_DOTENV_DISABLED": "1",
@@ -59,9 +59,10 @@ def engine(tmp_path):
 
 @pytest.fixture
 def db(app, engine):
+    from mathutrice import migrations
     from mathutrice.database import get_session
 
-    SQLModel.metadata.create_all(engine)
+    migrations.upgrade(engine)
 
     def session_of_this_test():
         with Session(engine) as session:

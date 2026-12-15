@@ -1,5 +1,6 @@
 import os
 import sys
+from pathlib import Path
 
 from dotenv import load_dotenv
 from sqlalchemy.engine import make_url
@@ -26,6 +27,10 @@ try:
     make_url(DATABASE_URL).get_dialect()
 except (ArgumentError, ValueError):
     sys.exit("DATABASE_URL invalid (expected an SQLAlchemy URL)")
+
+UPLOAD_DIR = _stripped("UPLOAD_DIR") or str(
+    Path(__file__).resolve().parent.parent / "rag_documents"
+)
 
 SESSION_SECRET = os.getenv("SESSION_SECRET")
 _require(SESSION_SECRET=SESSION_SECRET)

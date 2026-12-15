@@ -14,6 +14,7 @@ from ._environment import (
     REDIRECT_URL,
     SESSION_SECRET,
     TENANT_ID,
+    UPLOAD_DIR,
 )
 
 __all__ = [
@@ -32,4 +33,5 @@ __all__ = [
     "REDIRECT_URL",
     "SESSION_SECRET",
     "TENANT_ID",
+    "UPLOAD_DIR",
 ]

@@ -6,14 +6,12 @@ from typing import List as TList
 from fastapi import APIRouter, File, Request, UploadFile
 from fastapi.responses import JSONResponse
 
+from mathutrice import settings
 from mathutrice.auth import get_current_user
 
 router = APIRouter()
 
-UPLOAD_DIR = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "rag_documents"
-)
-os.makedirs(UPLOAD_DIR, exist_ok=True)
+os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
 
 
 @router.post("/upload/pdf")
@@ -44,7 +42,7 @@ async def upload_pdf(
             continue
 
         filename = f"{email_prefix}__{file.filename}"
-        dest = os.path.join(UPLOAD_DIR, filename)
+        dest = os.path.join(settings.UPLOAD_DIR, filename)
 
         with open(dest, "wb") as f:
             shutil.copyfileobj(file.file, f)
@@ -78,14 +76,14 @@ async def list_pdfs(request: Request):
 
     files = []
 
-    for filename in os.listdir(UPLOAD_DIR):
+    for filename in os.listdir(settings.UPLOAD_DIR):
         if not filename.endswith(".pdf"):
             continue
 
         if user.get("role") == "Teacher" and not filename.startswith(email_prefix):
             continue
 
-        path = os.path.join(UPLOAD_DIR, filename)
+        path = os.path.join(settings.UPLOAD_DIR, filename)
         stat = os.stat(path)
 
         parts = filename.split("__", 1)

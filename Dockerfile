@@ -32,13 +32,13 @@ RUN uv sync --locked --no-dev --no-install-project
 COPY mathutrice ./mathutrice
 RUN uv sync --locked --no-dev
 
-# The application writes in two places at run time: uploaded PDFs in
-# mathutrice/rag_documents, and the SQLite file when DATABASE_URL points at one
-# in the working directory. The process owns those two directories and nothing
-# else.
+# The application writes uploaded PDFs in UPLOAD_DIR, or mathutrice/rag_documents
+# without it, and the SQLite file where DATABASE_URL points. /data is where a
+# deployment mounts its volume: a new named volume takes its owner from here.
+# The process owns these directories and nothing else.
 RUN useradd --system --no-create-home app \
-    && mkdir mathutrice/rag_documents \
-    && chown app /app mathutrice/rag_documents
+    && mkdir mathutrice/rag_documents /data \
+    && chown app /app mathutrice/rag_documents /data
 USER app
 
 ENV PATH="/app/.venv/bin:$PATH"

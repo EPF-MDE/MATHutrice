@@ -3,10 +3,9 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 from contextlib import asynccontextmanager
-from sqlmodel import SQLModel
 from mathutrice.database import engine
 from apscheduler.schedulers.background import BackgroundScheduler
-from mathutrice import production_signals, settings
+from mathutrice import migrations, production_signals, settings
 from mathutrice.auth import router as auth_router
 from mathutrice.conversations import router as conversations_router
 from mathutrice.conversations.cleanup import cleanup_old_conversations
@@ -31,7 +30,7 @@ import logging
 
 
 def create_db_and_tables():
-    SQLModel.metadata.create_all(engine)
+    migrations.upgrade(engine)
 
 
 _is_exportable = logging.Filter("mathutrice")

@@ -34,9 +34,11 @@ uvicorn mathutrice.app:app --port 8000
 
 It listens on <http://localhost:8000/>.
 
-On the first start the tables are created and the reference data is inserted:
-the notions and competences of `referentiel.py`. With `AUTH_MODE=dev`, as in
-`.env.example`, one demonstration account per role is created too:
+When it starts, the application applies the pending
+[migrations](#change-the-database), which create the tables of an empty
+database, then inserts the reference data: the notions and competences of
+`referentiel.py`. With `AUTH_MODE=dev`, as in `.env.example`, one demonstration
+account per role is created too:
 
 | Email | Role |
 | --- | --- |
@@ -59,6 +61,7 @@ Every variable the application reads is listed, with comments, in
 | Variable | Meaning |
 | --- | --- |
 | `DATABASE_URL` | SQLAlchemy URL. `.env.example` sets SQLite; PostgreSQL is expected where it is deployed. **Required.** |
+| `UPLOAD_DIR` | Folder of the uploaded PDFs, created when missing. Unset, it is `mathutrice/rag_documents`. |
 | `LLM_BASE_URL` | The OpenAI-compatible **LLM endpoint** every LLM call goes through. **Required.** |
 | `LLM_MODEL` | The model served by that endpoint. **Required.** |
 | `LLM_API_KEY` | The key for that endpoint. **Required.** |
@@ -104,8 +107,8 @@ docker run --env-file .env -p 127.0.0.1:8000:8000 mathutrice
 - `127.0.0.1:` keeps the application on your machine, which a `.env` copied
   from `.env.example` needs: it sets `AUTH_MODE=dev`.
 - It listens on `PORT`, or 8000 when `PORT` is unset.
-- Uploaded PDFs, in `/app/mathutrice/rag_documents`, and a SQLite file are lost
-  when the container is replaced, unless a volume is mounted there.
+- Uploaded PDFs and a SQLite file are lost when the container is replaced,
+  unless they are in a volume: see [Data, backup and restore](#data-backup-and-restore).
 
 ## Deploy
 
@@ -134,6 +137,7 @@ public `SESSION_SECRET`.
 | `DEV_LOGIN_KEY` | Its own, never empty | Unset |
 | `SESSION_SECRET` | Its own random value | Its own random value |
 | `DATABASE_URL` | Its own database, with no real data | Its own database |
+| `UPLOAD_DIR` | `/data/uploads`, in its own volume | `/data/uploads`, in its own volume |
 | `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | Its own, with its own key | Its own, with its own key |
 | `CLIENT_ID`, `CLIENT_SECRET`, `TENANT_ID` | Not used by the dev sign-in | The Entra application |
 | `REDIRECT_URL`, `POST_LOGOUT_REDIRECT_URL` | Not used by the dev sign-in | `https://<host>/auth` and `https://<host>/test_login`, declared in Entra |
@@ -152,13 +156,159 @@ with code 1.
 - **Data**: staging and production share no database. Never copy production's
   to staging: whoever holds staging's `DEV_LOGIN_KEY` can sign in as anyone.
 - **What must persist**: the database and the uploaded PDFs live outside the
-  container. Point `DATABASE_URL` at a PostgreSQL server, or at a SQLite file in
-  a mounted volume, and mount another volume on `/app/mathutrice/rag_documents`.
-  The container's `app` user must be able to write to both. The rest of the
-  container is lost when it is replaced.
+  container, as [Data, backup and restore](#data-backup-and-restore) says. The
+  rest of the container is lost when it is replaced.
+- **Back up before each deployment**: the new version applies its migrations
+  when it starts, and an older version refuses to start on a database they have
+  changed. Going back means restoring that backup with the previous image.
 - **One worker, one instance**: the hourly cleanup of old conversations runs
   inside the web process, so each environment runs a single container with a
   single worker. The image's `CMD` starts one: do not add `--workers`.
+
+## Data, backup and restore
+
+A deployment keeps two things, the database and the uploaded PDFs. Mount one
+volume on `/data`, and set:
+
+| Variable | PostgreSQL | SQLite |
+| --- | --- | --- |
+| `DATABASE_URL` | `postgresql+psycopg2://user:password@host:5432/mathutrice` | `sqlite:////data/mathutrice.db` (four slashes) |
+| `UPLOAD_DIR` | `/data/uploads` | `/data/uploads` |
+
+```sh
+docker run -d --name mathutrice --env-file .env \
+  -v mathutrice-data:/data -p 127.0.0.1:8000:8000 mathutrice
+```
+
+The container's `app` user must be able to write to `/data`. A new named volume,
+as above, allows it; a folder of the host must be given to that user's number,
+which `docker run --rm mathutrice id -u` prints.
+
+With PostgreSQL, `/data` holds only the PDFs, and the database's own data needs
+a volume on its server.
+
+### Replace the container
+
+A new version, or a changed setting, needs a new container: `docker restart`
+keeps the old image and the old settings. [Back up](#back-up) first, then:
+
+```sh
+docker stop mathutrice
+docker rm mathutrice
+```
+
+Then run the `docker run` command above again: it fails while a container of
+that name exists. The volume is kept.
+
+### Move the data of a container without `/data`
+
+A container started before `UPLOAD_DIR` was set holds its PDFs in
+`/app/mathutrice/rag_documents`. Its SQLite file is `/app/mathutrice.db` when
+`DATABASE_URL` is the one of `.env.example`. Copy both before that container is
+removed: they are lost with it.
+
+1. Build the image of the new version. Only an image that has `/data` gives a
+   new volume to the `app` user.
+2. Stop the old container, whose name `docker ps` shows, here `mathutrice`.
+   `docker cp` reads a stopped container, `docker exec` does not. In an empty
+   folder, where `docker cp` creates `uploads`:
+
+   ```sh
+   docker stop mathutrice
+   docker cp mathutrice:/app/mathutrice/rag_documents uploads
+   tar -C uploads -cf uploads.tar .
+   ```
+
+   On SQLite, also:
+
+   ```sh
+   docker cp mathutrice:/app/mathutrice.db mathutrice.db
+   ```
+
+   On PostgreSQL, run the `pg_dump` command of [Back up](#back-up).
+3. Copy these files to another machine: they are the backup.
+4. Put the PDFs and the SQLite file in the new volume, with the commands of
+   [Restore](#restore). A PostgreSQL database stays where it is.
+5. Set the two variables above, then [replace the container](#replace-the-container).
+
+### Back up
+
+Run these commands while the application runs: `docker exec` fails on a stopped
+container. What users write after them is not in the backup. Keep the files of
+one backup together, on another machine. How often to back up, and how long to keep the files, is EPF's
+decision. The backup holds personal data: protect it like the database.
+
+The PDFs:
+
+```sh
+docker exec mathutrice tar -C /data/uploads -cf - . > uploads.tar
+```
+
+The database, on SQLite:
+
+```sh
+docker exec mathutrice rm -f /data/backup.db
+docker exec mathutrice python -m sqlite3 /data/mathutrice.db "VACUUM INTO '/data/backup.db'"
+docker cp mathutrice:/data/backup.db mathutrice.db
+docker exec mathutrice rm /data/backup.db
+```
+
+Do not copy `/data/mathutrice.db` itself while the application runs: the copy
+can be unusable.
+
+The database, on PostgreSQL, where `PG_URL` is `DATABASE_URL` without
+`+psycopg2`, and `pg_dump` is at least as recent as the server:
+
+```sh
+pg_dump --format=custom --no-owner --file=mathutrice.dump "$PG_URL"
+```
+
+### Restore
+
+Restore into an empty volume and, on PostgreSQL, an empty database, before the
+application starts on them. Then start the version that made the backup, or a
+later one, which applies its migrations.
+
+The PDFs:
+
+```sh
+docker run --rm -i -v mathutrice-data:/data mathutrice \
+  sh -c 'mkdir -p /data/uploads && tar -C /data/uploads -xf -' < uploads.tar
+```
+
+The database, on SQLite:
+
+```sh
+docker run --rm -i -v mathutrice-data:/data mathutrice \
+  sh -c 'cat > /data/mathutrice.db' < mathutrice.db
+```
+
+The database, on PostgreSQL:
+
+```sh
+pg_restore --no-owner --no-comments --exit-on-error --dbname="$PG_URL" mathutrice.dump
+```
+
+## Change the database
+
+A change to `models.py` needs a migration, a file in
+`mathutrice/migrations/versions/`: the application never alters a table without
+one, and a test fails when the two differ. With a local database that is up to
+date:
+
+```sh
+alembic revision --autogenerate -m "what changes"
+```
+
+Read the file it writes and delete its comments, which `check_comments.py`
+refuses. A new column that cannot be null needs a `server_default` in the model
+and the migration, or the migration fails on a table that holds rows. Never edit
+a migration that has been deployed.
+
+The first migration creates the tables that are missing and leaves the others as
+they are, so a database made before migrations existed is adopted on the first
+start. It does not check their columns: run `alembic check` after it, which must
+print `No new upgrade operations detected.`
 
 ## Connexion de développement (`AUTH_MODE=dev`)
 
@@ -209,6 +359,7 @@ mathutrice/            the application package
   uploads/             the PDFs teachers upload
   pages/               the home, teacher, module and QCM pages
   settings/            reads and checks every environment variable, once
+  migrations/          the database's successive versions, applied at startup
   models.py            the SQLModel tables
   database.py          the engine and session
   referentiel.py       the notions and competences reference data
@@ -219,7 +370,7 @@ mathutrice/            the application package
   fonctions_python/    exercise generation and correction
   lacune_evaluation/   gap detection from a student's answers
   templates/, static/  the pages
-  rag_documents/       PDFs uploaded by teachers (runtime data, kept out of the wheel)
+  rag_documents/       PDFs uploaded by teachers, unless UPLOAD_DIR says otherwise
 docs/                  the smoke test, the ADRs and the course's maths exercises
 scripts/               the architecture checks and the comment check
 lint-rules/            how many comments each file may still hold
