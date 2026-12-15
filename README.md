@@ -71,8 +71,10 @@ Every variable the application reads is listed, with comments, in
 | `POSTHOG_PROJECT_TOKEN`, `POSTHOG_HOST`, `POSTHOG_ENVIRONMENT` | Optional: send errors and logs to PostHog. Off without the token; with it, the other two are required. |
 
 The LLM defaults in `.env.example` use the Mistral API: get a key at
-<https://console.mistral.ai> (a free account works). Any other OpenAI-compatible
-endpoint works by changing the three `LLM_*` variables.
+<https://console.mistral.ai>. Mistral's Free plan alone is not enough, every chat
+call answers 402: enable API pay-as-you-go, and set a spending limit on the key
+to cap the cost. Any other OpenAI-compatible endpoint works by changing the
+three `LLM_*` variables.
 
 A session ends after 6 hours without a request, so that a browser left open
 cannot be used by someone else; it is set by `SESSION_IDLE_SECONDS` in
@@ -99,6 +101,55 @@ docker run --env-file .env -p 127.0.0.1:8000:8000 mathutrice
 - Uploaded PDFs, in `/app/mathutrice/rag_documents`, and a SQLite file are lost
   when the container is replaced, unless a volume is mounted there.
 
+## Deploy
+
+MATHutrice has two environments, both on EPF's server in Montpellier:
+**staging**, to try a commit, and **production**, for users. Each runs, in its
+own container, the image the `Dockerfile` builds from one commit.
+
+Promotion is by hand, in this order:
+
+1. CI is green on the commit: the `architecture`, `tests` and `lint` jobs. None
+   of them builds the image.
+2. The image is built from that commit, deployed to staging, and checked there.
+3. The same image is deployed to production. A commit that did not run on
+   staging does not go to production.
+
+Automatic deployment does not exist yet: it is
+[#110](https://github.com/EPF-MDE/MATHutrice/issues/110).
+
+Each environment has its own settings, set on the server and never committed.
+Do not deploy a copy of `.env.example`: it turns the dev sign-in on and holds a
+public `SESSION_SECRET`.
+
+| Variable | Staging | Production |
+| --- | --- | --- |
+| `AUTH_MODE` | `dev`, to try every role | Unset, which means `entra`: `/dev/login` answers 404 |
+| `DEV_LOGIN_KEY` | Its own, never empty | Unset |
+| `SESSION_SECRET` | Its own random value | Its own random value |
+| `DATABASE_URL` | Its own database, with no real data | Its own database |
+| `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | Its own, with its own key | Its own, with its own key |
+| `CLIENT_ID`, `CLIENT_SECRET`, `TENANT_ID` | Not used by the dev sign-in | The Entra application |
+| `REDIRECT_URL`, `POST_LOGOUT_REDIRECT_URL` | Not used by the dev sign-in | `https://<host>/auth` and `https://<host>/test_login`, declared in Entra |
+| `POSTHOG_PROJECT_TOKEN`, `POSTHOG_HOST`, `POSTHOG_ENVIRONMENT` | All unset, or all set with `staging` as the environment | All unset, or all set with `production` as the environment |
+
+When a required variable is missing, the application prints its name and exits
+with code 1.
+
+- **Sign-in on staging**: the dev sign-in does not exercise Entra. To try a
+  change to the Entra sign-in, switch staging to `AUTH_MODE=entra` for that
+  time, with the five Entra variables and staging's own redirect URLs.
+- **Data**: staging and production share no database. Never copy production's
+  to staging: whoever holds staging's `DEV_LOGIN_KEY` can sign in as anyone.
+- **What must persist**: the database and the uploaded PDFs live outside the
+  container. Point `DATABASE_URL` at a PostgreSQL server, or at a SQLite file in
+  a mounted volume, and mount another volume on `/app/mathutrice/rag_documents`.
+  The container's `app` user must be able to write to both. The rest of the
+  container is lost when it is replaced.
+- **One worker, one instance**: the hourly cleanup of old conversations runs
+  inside the web process, so each environment runs a single container with a
+  single worker. The image's `CMD` starts one: do not add `--workers`.
+
 ## Connexion de développement (`AUTH_MODE=dev`)
 
 With `AUTH_MODE=dev`, the application serves `/dev/login`, where you pick an
@@ -106,16 +157,8 @@ email address and a role and are signed in as that user **with no proof of
 identity**. It is what lets you run MATHutrice without Entra credentials. A red
 banner shows on every application page while it is on.
 
-**It must never reach production.** In the deployment checklist:
-
-- `AUTH_MODE` unset or `entra`
-- `SESSION_SECRET` set to a random value, not the placeholder
-- `DATABASE_URL` pointing at the deployed database
-- `LLM_API_KEY` supplied by the environment, never committed
-- `CLIENT_ID`, `CLIENT_SECRET`, `TENANT_ID`, `REDIRECT_URL` and
-  `POST_LOGOUT_REDIRECT_URL` set for the real host
-- `POSTHOG_PROJECT_TOKEN`, `POSTHOG_HOST` and `POSTHOG_ENVIRONMENT` all set, or
-  all unset
+**It must never reach production.** What each environment sets instead is in
+[Deploy](#deploy).
 
 `DEV_LOGIN_KEY` narrows who can reach the `/dev/login` page: when it is set, the
 page asks for it and refuses the sign-in without it.

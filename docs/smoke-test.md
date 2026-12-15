@@ -20,7 +20,7 @@ If `uv sync` reports `No interpreter found for Python 3.14.7`, your uv predates 
 
 Without uv, `pip install -e .` in a virtual environment running that Python version installs the project as well, from `pyproject.toml` rather than the lockfile.
 
-In `.env`, set `LLM_API_KEY` to the key for your LLM endpoint. The default endpoint is Mistral: get a key at <https://console.mistral.ai> (a free account works). Leave everything else as it is.
+In `.env`, set `LLM_API_KEY` to the key for your LLM endpoint. The default endpoint is Mistral: get a key at <https://console.mistral.ai>, with API pay-as-you-go enabled on the account and a spending limit on the key. Leave everything else as it is.
 
 ## 2. Start
 
@@ -43,7 +43,7 @@ The application must refuse to start when a required setting is missing: with `L
 3. The home page lists the seven seeded modules. Open one: its page shows the notion's description and your progression on its competences.
 4. Open the chat and ask a question. The answer appears word by word (streaming).
 
-Step 4 calls the **LLM endpoint**. An `Erreur: ...` message in the chat means the endpoint, key or model in `.env` is wrong.
+Step 4 calls the **LLM endpoint**. An `Erreur: ...` message in the chat means the endpoint, key or model in `.env` is wrong. With Mistral, an error 402 means that the account has no API budget: enable pay-as-you-go.
 
 ## 4. Check from the command line
 
