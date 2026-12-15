@@ -1,8 +1,10 @@
-# Three jobs. `architecture` runs the two checks documented in
+# Four jobs. `architecture` runs the two checks documented in
 # mathutrice/README.md, "Running the check": every import crossing a package
 # boundary reaches a public name, and no two packages import each other.
-# `tests` runs the test suite, and `lint` runs ruff. They are the commands a
-# contributor runs locally, so a red run here is reproducible in a terminal.
+# `tests` runs the test suite, `lint` runs ruff, and `comments` fails on a
+# comment or a docstring beyond lint-rules/comments-baseline.json. They are the
+# commands a contributor runs locally, so a red run here is reproducible in a
+# terminal.
 name: Architecture
 
 on:
@@ -68,3 +70,16 @@ jobs:
 
       # The rules are in pyproject.toml, [tool.ruff.lint].
       - run: uv run ruff check
+
+  comments:
+    name: comments
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.1.0
+        with:
+          enable-cache: true
+
+      # The script needs only the standard library, so no dependency is synced.
+      - run: uv run --no-project python scripts/check_comments.py

@@ -41,18 +41,8 @@ from mathutrice.templating import templates
 router = APIRouter()
 
 
-# ------------------------------------------------------------------
-# Referentiel
-# ------------------------------------------------------------------
-
-
 def get_referentiel():
     return REFERENTIEL
-
-
-# ------------------------------------------------------------------
-# Pydantic models
-# ------------------------------------------------------------------
 
 
 class SessionHistoryRequest(BaseModel):
@@ -108,11 +98,6 @@ class TrainingStartedRequest(BaseModel):
 class EvaluationRequest(BaseModel):
     notion_key: str
     n_questions: int = 10
-
-
-# ------------------------------------------------------------------
-# SESSION — reset scores d'une notion pour un élève
-# ------------------------------------------------------------------
 
 
 @router.post("/session/reset")
@@ -238,11 +223,6 @@ async def reset_session_endpoint(
         )
 
 
-# ------------------------------------------------------------------
-# SESSION PAGE
-# ------------------------------------------------------------------
-
-
 @router.get("/session", response_class=HTMLResponse)
 async def session_page(request: Request):
     user = get_current_user(request)
@@ -254,11 +234,6 @@ async def session_page(request: Request):
         return RedirectResponse("/teacher")
 
     return templates.TemplateResponse("session.html", {"request": request})
-
-
-# ------------------------------------------------------------------
-# SESSION — check première session
-# ------------------------------------------------------------------
 
 
 @router.get("/session/check")
@@ -318,11 +293,6 @@ async def check_session(
     }
 
 
-# ------------------------------------------------------------------
-# SESSION — génération positionnement
-# ------------------------------------------------------------------
-
-
 @router.post("/session/positioning")
 async def positioning_endpoint(
     request: Request,
@@ -355,11 +325,6 @@ async def positioning_endpoint(
         return JSONResponse(status_code=500, content={"ok": False, "error": str(e)})
 
 
-# ------------------------------------------------------------------
-# SESSION — génération question entraînement
-# ------------------------------------------------------------------
-
-
 @router.post("/session/next")
 async def next_question_endpoint(
     request: Request,
@@ -390,11 +355,6 @@ async def next_question_endpoint(
 
     except Exception as e:
         return JSONResponse(status_code=500, content={"ok": False, "error": str(e)})
-
-
-# ------------------------------------------------------------------
-# SESSION — soumettre une réponse
-# ------------------------------------------------------------------
 
 
 @router.post("/session/submit")
@@ -431,11 +391,6 @@ async def submit_answer_endpoint(
 
     except Exception as e:
         return JSONResponse(status_code=500, content={"ok": False, "error": str(e)})
-
-
-# ------------------------------------------------------------------
-# SESSION — scores réels d'un élève pour une notion
-# ------------------------------------------------------------------
 
 
 @router.get("/session/scores")
@@ -507,11 +462,6 @@ async def get_scores_endpoint(
             status_code=500,
             content={"ok": False, "error": str(e)},
         )
-
-
-# ------------------------------------------------------------------
-# SESSION — enregistrer historique
-# ------------------------------------------------------------------
 
 
 @router.post("/session/history")
@@ -603,11 +553,6 @@ async def save_session_history_endpoint(
         )
 
 
-# ------------------------------------------------------------------
-# SESSION — lire historique
-# ------------------------------------------------------------------
-
-
 @router.get("/session/history")
 async def get_session_history_endpoint(
     request: Request,
@@ -680,11 +625,6 @@ async def get_session_history_endpoint(
         )
 
 
-# ------------------------------------------------------------------
-# SESSION — évaluation QRO
-# ------------------------------------------------------------------
-
-
 @router.post("/session/evaluate_qro")
 async def evaluate_qro_endpoint(
     request: Request,
@@ -713,11 +653,6 @@ async def evaluate_qro_endpoint(
         report_caught_exception(e)
 
         return JSONResponse(status_code=500, content={"ok": False, "error": str(e)})
-
-
-# ------------------------------------------------------------------
-# SESSION — feedback progressif
-# ------------------------------------------------------------------
 
 
 @router.post("/session/feedback")
@@ -915,11 +850,6 @@ async def feedback_endpoint(
         )
 
 
-# ------------------------------------------------------------------
-# SESSION — question ciblée sur une compétence spécifique
-# ------------------------------------------------------------------
-
-
 @router.post("/session/next_targeted")
 async def next_targeted_endpoint(
     request: Request,
@@ -1012,11 +942,6 @@ async def next_targeted_endpoint(
         )
 
 
-# ------------------------------------------------------------------
-# SESSION — marquer l'entraînement comme commencé
-# ------------------------------------------------------------------
-
-
 @router.post("/session/training_started")
 async def mark_training_started(
     request: Request,
@@ -1085,11 +1010,6 @@ async def mark_training_started(
             status_code=500,
             content={"ok": False, "error": str(e)},
         )
-
-
-# ------------------------------------------------------------------
-# SESSION — génération test d'évaluation
-# ------------------------------------------------------------------
 
 
 @router.post("/session/evaluation")
@@ -1185,11 +1105,6 @@ async def evaluation_endpoint(
 
     except Exception as e:
         return JSONResponse(status_code=500, content={"ok": False, "error": str(e)})
-
-
-# ------------------------------------------------------------------
-# SESSION — recommandations inter-modules
-# ------------------------------------------------------------------
 
 
 @router.get("/session/recommendations")

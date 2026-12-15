@@ -6,7 +6,6 @@ from mathutrice.llm_client import client, MODEL
 
 
 def _build_flat_competences(referentiel):
-    """Construit une liste plate de toutes les compétences de toutes les notions."""
     flat = []
     for notion_data in referentiel.values():
         for comp in notion_data["competences"]:
@@ -31,8 +30,6 @@ def _parse_json(reponse_llm):
         texte = match.group(0)
     return json.loads(texte)
 
-
-# ─── PASSE 1 : Détection des compétences évaluées par l'exercice ─────────────
 
 FORMAT_DETECTION = """{
     "competences_evaluees": [
@@ -78,7 +75,6 @@ def prompt_detection(notion, enonce, reponse_correcte, toutes_competences):
 
 
 def detecter_competences(notion, enonce, reponse_correcte):
-    """Passe 1 : identifie toutes les compétences que l'exercice évalue."""
     toutes_competences = _build_flat_competences(REFERENTIEL)
     prompt = prompt_detection(notion, enonce, reponse_correcte, toutes_competences)
     response = client.chat.completions.create(
@@ -86,8 +82,6 @@ def detecter_competences(notion, enonce, reponse_correcte):
     )
     return _parse_json(response.choices[0].message.content)
 
-
-# ─── PASSE 2 : Analyse des lacunes sur les compétences détectées ──────────────
 
 FORMAT_DIAGNOSTIC = """{
     "correct": true ou false,
@@ -186,7 +180,6 @@ def analyser_lacunes(
     nb_tentatives,
     dernieres_erreurs,
 ):
-    """Passe 2 : identifie les compétences non acquises, y compris hors passe 1."""
     toutes_competences = _build_flat_competences(REFERENTIEL)
     prompt = prompt_analyse(
         notion,
@@ -206,11 +199,6 @@ def analyser_lacunes(
 
 
 def _build_competences_dict(competences_evaluees, diagnostic):
-    """
-    Construit {code: True/False} attendu par update_scores().
-    True  = compétence maîtrisée
-    False = compétence lacunaire (passe 1 ou passe 2)
-    """
     lacunaires = {
         c["code"]
         for c in diagnostic.get("diagnostic", {}).get("competences_lacunaires", [])
@@ -223,9 +211,6 @@ def _build_competences_dict(competences_evaluees, diagnostic):
     return competences_dict
 
 
-# ─── FONCTION ALLÉGÉE (passe 2 seulement, compétence déjà connue) ────────────
-
-
 def diagnostiquer_depuis_competence(
     notion,
     niveau,
@@ -236,11 +221,6 @@ def diagnostiquer_depuis_competence(
     nb_tentatives=1,
     dernieres_erreurs="aucune",
 ):
-    """
-    Version allégée : saute la passe 1 car la compétence ciblée est déjà connue
-    (fournie par choisir_competence). Fait uniquement la passe 2 pour confirmer
-    la lacune et détecter d'éventuels gaps supplémentaires critiques.
-    """
     competence_avec_notion = {**competence_cible, "notion": notion}
     competences_evaluees = [competence_avec_notion]
     diagnostic = analyser_lacunes(
@@ -261,9 +241,6 @@ def diagnostiquer_depuis_competence(
     }
 
 
-# ─── FONCTION PRINCIPALE ─────────────────────────────────────────────────────
-
-
 def diagnostiquer(
     notion,
     niveau,
@@ -273,15 +250,6 @@ def diagnostiquer(
     nb_tentatives=1,
     dernieres_erreurs="aucune",
 ):
-    """
-    Passe 1 : détecte les compétences évaluées par l'exercice (toutes notions).
-    Passe 2 : identifie les lacunes parmi ces compétences.
-
-    Retourne :
-    - competences_evaluees : liste des compétences mobilisées
-    - diagnostic           : diagnostic complet des lacunes
-    - competences_dict     : {code: True/False} prêt pour update_scores()
-    """
     detection = detecter_competences(notion, enonce, reponse_correcte)
     competences_evaluees = detection.get("competences_evaluees", [])
 
@@ -303,9 +271,6 @@ def diagnostiquer(
         "diagnostic": diagnostic,
         "competences_dict": competences_dict,
     }
-
-
-# ─── AFFICHAGE ────────────────────────────────────────────────────────────────
 
 
 def afficher_resultat(resultat):
@@ -375,23 +340,7 @@ def afficher_resultat(resultat):
     print(SEP)
 
 
-# ─── TESTS ────────────────────────────────────────────────────────────────────
-
 if __name__ == "__main__":
-    # ============================================================
-    # TEST 1 — Erreur de signe sur une multiplication de fractions
-    # ============================================================
-    # resultat = diagnostiquer(
-    #     notion="Fractions – Puissances – Radicaux",
-    #     niveau="debutant",
-    #     enonce="Calculer : (-3/4) × (-8/9)",
-    #     reponse_correcte="(-3) × (-8) = 24 et 4 × 9 = 36, donc 24/36 = 2/3",
-    #     reponse_etudiant="(-3) × 8 = -24 et 4 × 9 = 36, donc -24/36 = -2/3",
-    # )
-
-    # ============================================================
-    # TEST 2 — Lacune hors notion ciblée (√1 = 0)
-    # ============================================================
     resultat = diagnostiquer(
         notion="Équations – Inéquations",
         niveau="solide",

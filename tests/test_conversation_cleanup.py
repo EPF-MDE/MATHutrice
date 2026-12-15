@@ -1,9 +1,3 @@
-"""The cleanup deletes a conversation, with its messages, once nothing has been
-said in it for 24 hours. The clock is the now each test passes.
-
-Run with: uv run pytest tests/test_conversation_cleanup.py
-"""
-
 from datetime import datetime, timedelta
 from uuid import uuid4
 
@@ -26,7 +20,6 @@ def cleanup(app):
 
 @pytest.fixture
 def conversation(app):
-    """Stores a conversation started, and spoken in, at the given times."""
     from mathutrice import models
 
     def store(started_at, messages=()):
@@ -70,7 +63,6 @@ def conversation(app):
 
 
 def left(app, conversation_id):
-    """What remains of it: the conversation, and its number of messages."""
     from mathutrice import models
 
     with Session(app.engine) as session:

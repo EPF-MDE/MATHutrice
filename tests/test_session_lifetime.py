@@ -1,12 +1,3 @@
-"""A session ends after 6 hours without a request, in both sign-in modes; one
-in use stays alive. EPF's IT manager set the 6 hours.
-
-mathutrice.app reads AUTH_MODE at import time, so each mode runs in a process of
-its own. The clock is time.time, which signs and checks the session cookie.
-
-Run with: uv run pytest tests/test_session_lifetime.py
-"""
-
 import json
 import os
 import subprocess
@@ -30,8 +21,6 @@ SETTINGS = {
     },
 }
 
-# Signs a Student in through a route of its own, the same way in both modes,
-# then visits the home page as the clock moves, and prints what it saw.
 PROBE = """
 import json
 import time

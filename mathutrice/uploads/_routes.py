@@ -10,16 +10,10 @@ from mathutrice.auth import get_current_user
 
 router = APIRouter()
 
-# mathutrice/rag_documents, beside the packages.
 UPLOAD_DIR = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "rag_documents"
 )
 os.makedirs(UPLOAD_DIR, exist_ok=True)
-
-
-# ------------------------------------------------------------------
-# PDF Upload
-# ------------------------------------------------------------------
 
 
 @router.post("/upload/pdf")
@@ -62,11 +56,6 @@ async def upload_pdf(
         "message": f"{len(saved)} fichier(s) uploadé(s).",
         "files": saved,
     }
-
-
-# ------------------------------------------------------------------
-# PDF List
-# ------------------------------------------------------------------
 
 
 @router.get("/upload/list")

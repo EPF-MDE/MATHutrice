@@ -3,11 +3,12 @@
 # setting: each environment passes its own at run time, e.g.
 #
 #     docker build -t mathutrice .
-#     docker run --env-file .env -p 8000:8000 mathutrice
+#     docker run --env-file .env -p 127.0.0.1:8000:8000 mathutrice
 #
 # .env.example lists every setting the application reads. WARNING: it sets
-# AUTH_MODE=dev, where anyone can sign in as anyone, and the container listens
-# on every interface. On a host others can reach, set AUTH_MODE=entra.
+# AUTH_MODE=dev, where anyone can sign in as anyone, and a public
+# SESSION_SECRET. Never deploy a copy of it: the README's "Deploy" section says
+# what staging and production each set.
 FROM python:3.14.7-slim
 
 # uv installs the versions in uv.lock, as it does on a contributor's machine.

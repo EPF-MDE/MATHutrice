@@ -26,11 +26,6 @@ from mathutrice.templating import templates
 router = APIRouter()
 
 
-# ------------------------------------------------------------------
-# CHAT PAGE
-# ------------------------------------------------------------------
-
-
 @router.get("/chat", response_class=HTMLResponse)
 async def chat_page(
     request: Request,
@@ -55,19 +50,9 @@ async def chat_page(
     )
 
 
-# ------------------------------------------------------------------
-# Pydantic models
-# ------------------------------------------------------------------
-
-
 class ChatRequest(BaseModel):
     message: str
     conversation_id: Optional[str] = None
-
-
-# ------------------------------------------------------------------
-# CONVERSATIONS — liste les conversations de l'utilisateur
-# ------------------------------------------------------------------
 
 
 @router.get("/conversations")
@@ -110,11 +95,6 @@ async def list_conversations(
     }
 
 
-# ------------------------------------------------------------------
-# CONVERSATIONS — charge une conversation complète
-# ------------------------------------------------------------------
-
-
 @router.get("/conversations/{conversation_id}")
 async def get_conversation(
     request: Request,
@@ -152,11 +132,6 @@ async def get_conversation(
         },
         "messages": [{"role": m.role, "content": m.content} for m in messages],
     }
-
-
-# ------------------------------------------------------------------
-# Chat streaming endpoint
-# ------------------------------------------------------------------
 
 
 @router.post("/chat/stream")
@@ -254,8 +229,6 @@ async def chat_stream_endpoint(
         yield f"data: [CONV_ID:{conversation_id}]\n\n"
         yield "data: [DONE]\n\n"
 
-        # The response has started, so the request's context is closed and no
-        # longer captures what leaves here.
         try:
             save_answer()
         except Exception as e:
@@ -273,11 +246,6 @@ async def chat_stream_endpoint(
     )
 
 
-# ------------------------------------------------------------------
-# Chat reset
-# ------------------------------------------------------------------
-
-
 @router.post("/chat/reset")
 async def chat_reset_endpoint():
     reset_conversation()
@@ -286,11 +254,6 @@ async def chat_reset_endpoint():
         "ok": True,
         "message": "Conversation reinitialisee",
     }
-
-
-# ------------------------------------------------------------------
-# Chat complete response
-# ------------------------------------------------------------------
 
 
 @router.post("/chat/complete")

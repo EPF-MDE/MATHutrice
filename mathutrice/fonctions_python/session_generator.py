@@ -1,14 +1,3 @@
-"""
-session_generator.py — Génère une session d'entraînement mixte (QCM / QRO / SBS)
-à partir des scores réels de l'élève en base de données.
-
-Flow :
-  1. Vérifier si c'est la première fois (aucune progression en DB pour cette notion)
-  2. Si première fois → positionnement : 5 QCM + 3 QRO + 2 SBS
-  3. Sinon → entraînement : une question à la fois via generate_exercise_randomly
-  4. Les scores sont persistés en DB après chaque réponse via /submit_answer
-"""
-
 import copy
 import random
 from decimal import Decimal
@@ -29,12 +18,6 @@ from mathutrice.referentiel import REFERENTIEL
 
 
 def get_competence_map_by_codes(codes: list[str], db: Session) -> dict[str, models.Competence]:
-    """
-    Convertit les codes du REFERENTIEL vers les lignes Competence en BDD.
-
-    Exemple :
-    tr01 -> Competence(competence_id=UUID(...), referentiel_code="tr01")
-    """
     if not codes:
         return {}
 
@@ -48,10 +31,6 @@ def get_competence_map_by_codes(codes: list[str], db: Session) -> dict[str, mode
 
 
 def get_notion_by_referentiel_key(referentiel_key: str, db: Session) -> models.Notion | None:
-    """
-    Récupère la notion BDD à partir de la clé du REFERENTIEL.
-    Exemple : trigonometrie -> notion_id UUID
-    """
     return db.exec(
         select(models.Notion).where(
             models.Notion.referentiel_key == referentiel_key
@@ -59,27 +38,11 @@ def get_notion_by_referentiel_key(referentiel_key: str, db: Session) -> models.N
     ).first()
 
 
-
-
-# ─── NIVEAU AUTO ──────────────────────────────────────────────────────────────
-
-
 def deduire_niveau_eleve(notion_data: dict) -> str:
-    """
-    Déduit le niveau de l'élève pour une notion donnée d'après les scores.
-
-    Règle :
-      - Moyenne basique < 0.7           → basique
-      - Moyenne basique >= 0.7
-        ET moyenne solide < 0.7         → solide
-      - Moyenne basique >= 0.7
-        ET moyenne solide >= 0.7        → expert
-    """
-
     def moyenne_niveau(niveau: str) -> float:
         comps = [c for c in notion_data["competences"] if c["niveau"] == niveau]
         if not comps:
-            return 1.0  # niveau inexistant → considéré acquis
+            return 1.0
         return sum(c["score"] for c in comps) / len(comps)
 
     if moyenne_niveau("basique") < 0.7:
@@ -89,21 +52,11 @@ def deduire_niveau_eleve(notion_data: dict) -> str:
     return "expert"
 
 
-# ─── INJECTION SCORES DB ──────────────────────────────────────────────────────
-
-
 def build_notion_data_with_scores(
     notion_key: str,
     sso_id: UUID,
     db: Session,
 ) -> dict:
-    """
-    Reconstruit le dict notion du REFERENTIEL en remplaçant les scores statiques
-    par les vrais scores de l'élève issus de la table progression.
-
-    Le REFERENTIEL travaille avec des codes métier : tr01, le01...
-    La BDD travaille avec des UUID : competence.competence_id.
-    """
     if notion_key not in REFERENTIEL:
         raise ValueError(f"Notion inconnue : {notion_key}")
 
@@ -142,9 +95,6 @@ def build_notion_data_with_scores(
     return notion_data
 
 
-# ─── VÉRIFICATION PREMIÈRE FOIS ───────────────────────────────────────────────
-
-
 def is_first_session(notion_key: str, sso_id: UUID, db: Session) -> bool:
     if notion_key not in REFERENTIEL:
         raise ValueError(f"Notion inconnue : {notion_key}")
@@ -168,18 +118,7 @@ def is_first_session(notion_key: str, sso_id: UUID, db: Session) -> bool:
     return attempted is None
 
 
-# ─── INIT PROGRESSION ─────────────────────────────────────────────────────────
-
-
 def init_progressions_for_user(sso_id: UUID, db: Session) -> None:
-    """
-    Initialise les entrées de progression pour toutes les compétences
-    du REFERENTIEL pour un nouvel élève.
-
-    Score initial = 0.50.
-    level initial = moyen.
-    updated_at = None car la compétence n'a pas encore été travaillée.
-    """
     for notion_key, notion_data in REFERENTIEL.items():
         codes = [c["code"] for c in notion_data["competences"]]
         code_to_competence = get_competence_map_by_codes(codes, db)
@@ -215,31 +154,17 @@ def init_progressions_for_user(sso_id: UUID, db: Session) -> None:
     db.commit()
 
 
-# ─── PERSISTANCE SCORE APRÈS RÉPONSE ─────────────────────────────────────────
-
-
 def persist_score_update(
     sso_id: UUID,
-    competences_dict: dict,  # { "tr01": True, "tr04": False }
-    question_type: str,      # "QCM" | "QRO" | "SBS"
-    question_niveau: str,    # "basique" | "solide" | "expert"
+    competences_dict: dict,
+    question_type: str,
+    question_niveau: str,
     db: Session,
 ) -> dict:
-    """
-    Applique les règles de scoring de update_scores() et persiste
-    les nouveaux scores en base de données.
-
-    Le REFERENTIEL utilise des codes comme "tr01".
-    La BDD utilise des UUID comme competence_id.
-    Donc on convertit toujours :
-    referentiel_code -> competence_id UUID.
-    """
     local_ref = copy.deepcopy(REFERENTIEL)
 
-    # 1. Codes touchés par la question : ["tr01", "tr04", ...]
     codes = list(competences_dict.keys())
 
-    # 2. Convertir les codes du REFERENTIEL en vraies compétences BDD
     code_to_competence = get_competence_map_by_codes(codes, db)
 
     competence_ids = [
@@ -247,7 +172,6 @@ def persist_score_update(
         for competence in code_to_competence.values()
     ]
 
-    # 3. Récupérer les progressions existantes avec les UUID
     rows = db.exec(
         select(models.Progression).where(
             models.Progression.sso_id == sso_id,
@@ -255,7 +179,6 @@ def persist_score_update(
         )
     ).all()
 
-    # 4. Convertir competence_id UUID -> code référentiel
     id_to_code = {
         competence.competence_id: code
         for code, competence in code_to_competence.items()
@@ -267,13 +190,11 @@ def persist_score_update(
         if row.competence_id in id_to_code
     }
 
-    # 5. Injecter les scores actuels dans le référentiel local
     for notion_data in local_ref.values():
         for comp in notion_data["competences"]:
             if comp["code"] in scores_db:
                 comp["score"] = scores_db[comp["code"]]
 
-    # 6. Adapter le niveau pour update_scores()
     niveau_map = {
         "basique": "facile",
         "solide": "intermediaire",
@@ -287,14 +208,12 @@ def persist_score_update(
         "niveau": q_niveau,
     }
 
-    # 7. Calculer les nouveaux scores
     updated_ref, _, nouveaux_scores = update_scores(
         local_ref,
         question_format,
         competences_dict,
     )
 
-    # 8. Sauvegarder en BDD
     now = datetime.now(UTC).replace(tzinfo=None)
 
     for code, new_score in nouveaux_scores.items():
@@ -327,7 +246,6 @@ def persist_score_update(
             prog.attempts_count += 1
             db.add(prog)
         else:
-            # Sécurité : créer si absent
             prog = models.Progression(
                 progression_id=uuid.uuid4(),
                 score=Decimal(str(round(clamped, 2))),
@@ -347,15 +265,7 @@ def persist_score_update(
     }
 
 
-# ─── GÉNÉRATION POSITIONNEMENT ────────────────────────────────────────────────
-
-
 def generate_positioning_session(notion_key: str, sso_id: UUID, db: Session) -> dict:
-    """
-    Génère le test de positionnement sur les 3 niveaux.
-    Distribution : 1 basique (3 questions) + 1 solide (6 questions) + 1 expert (2 questions)
-    Adapté au nombre de compétences par niveau dans le REFERENTIEL.
-    """
     notion_data = build_notion_data_with_scores(notion_key, sso_id, db)
     notion_nom = notion_data["notion_nom"]
 
@@ -386,7 +296,6 @@ def generate_positioning_session(notion_key: str, sso_id: UUID, db: Session) -> 
 
     questions = q_basique + q_solide + q_expert
 
-    # Dédupliquer par compétence
     seen = set()
     unique_questions = []
     for q in questions:
@@ -407,20 +316,10 @@ def generate_positioning_session(notion_key: str, sso_id: UUID, db: Session) -> 
     }
 
 
-# ─── GÉNÉRATION QUESTION ENTRAÎNEMENT ─────────────────────────────────────────
-
-
 def generate_next_question(notion_key: str, sso_id: UUID, db: Session) -> dict:
-    """
-    Génère une seule question pour la phase d'entraînement.
-    Le type (qcm/qro/sbs) est choisi aléatoirement.
-    Le niveau est déduit des scores actuels de l'élève.
-    """
     notion_data = build_notion_data_with_scores(notion_key, sso_id, db)
     niveau_eleve = deduire_niveau_eleve(notion_data)
 
-    # On reconstruit un mini-REFERENTIEL avec les scores injectés
-    # pour que generate_exercise_randomly les utilise
     local_ref = copy.deepcopy(REFERENTIEL)
     local_ref[notion_key] = notion_data
 

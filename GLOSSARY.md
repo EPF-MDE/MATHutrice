@@ -14,6 +14,10 @@ _Avoid_: subject, chapter, course
 One thing a Student learns to do within a **notion**, at one of three levels: basique, solide or expert. Exercises target competences, and each Student has a score per competence.
 _Avoid_: skill, notion
 
+**Référentiel**:
+The list, kept in the code, of every **notion** and its **competences**, each with a stable key. It is the source of truth: at startup, the ones missing from the database are copied there, and the ones already there are not updated. It names each competence by a code such as `tr01`; the database gives the same competence a UUID and stores the code beside it.
+_Avoid_: syllabus, seed data
+
 ### Authentication
 
 **Connexion de développement** (`AUTH_MODE=dev`):

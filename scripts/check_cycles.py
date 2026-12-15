@@ -1,17 +1,4 @@
 #!/usr/bin/env python3
-"""Reject import cycles between packages.
-
-tach's own ``forbid_circular_dependencies`` checks the dependency graph
-*declared* in ``tach.toml`` via ``depends_on``. The generic config declares
-none -- that is the whole point of it -- so the setting never sees a cycle that
-the real imports form. This reads the real graph from ``tach map`` instead,
-collapses it to the package tier, and fails on any cycle it finds.
-
-Like ``tach check``, this needs no per-package configuration: the packages are
-whatever the directory listing says they are.
-
-Usage:  python scripts/check_cycles.py     # from the directory holding tach.toml
-"""
 
 from __future__ import annotations
 
@@ -23,11 +10,6 @@ from pathlib import Path
 
 
 def _source_roots(config_path: Path) -> list[str]:
-    """The source roots tach is configured with, longest first.
-
-    Longest first matters: a file under ``src`` must not be matched by a source
-    root of ``.`` before the more specific one is tried.
-    """
     with config_path.open("rb") as handle:
         config = tomllib.load(handle)
     roots = config.get("source_roots", ["."])
@@ -35,14 +17,6 @@ def _source_roots(config_path: Path) -> list[str]:
 
 
 def _package_of(file_path: str, source_roots: list[str]) -> str | None:
-    """The package a file belongs to, or None if it belongs to no package.
-
-    A file is in a package when, below its source root, it sits at least one
-    directory deep inside the root package -- ``myproject/billing/quote.py``
-    yields ``myproject.billing``. Loose modules at the root package level
-    (``myproject/app.py``) and the top-level tests belong to no package: they
-    are the unconstrained tier, and a cycle is not a thing they can form.
-    """
     path = Path(file_path)
     for root in source_roots:
         if root in (".", ""):
@@ -58,7 +32,6 @@ def _package_of(file_path: str, source_roots: list[str]) -> str | None:
 def _package_graph(
     dependency_map: dict[str, list[str]], source_roots: list[str]
 ) -> dict[str, set[str]]:
-    """Collapse the file-level map tach produced into edges between packages."""
     graph: dict[str, set[str]] = {}
     for importer, imported in dependency_map.items():
         source = _package_of(importer, source_roots)
@@ -73,10 +46,6 @@ def _package_graph(
 
 
 def _cycles(graph: dict[str, set[str]]) -> list[list[str]]:
-    """Every group of packages that can reach each other -- Tarjan's SCCs.
-
-    Any strongly connected component with more than one package is a cycle.
-    """
     index: dict[str, int] = {}
     low: dict[str, int] = {}
     on_stack: set[str] = set()

@@ -1,23 +1,3 @@
-"""
-trous_generator.py — Générateur de phrases à trous guidées
-
-Format JSON produit par Mistral :
-  {
-    "enonce": "Contexte ou rappel de cours introduisant l'exercice",
-    "phrases": [
-      "La dérivée de x² est ___.",
-      "cos(0) = ___.",
-      "Le module de z = 3 + 4i est ___."
-    ],
-    "correct_answers": ["2x", "1", "5"]
-  }
-
-Principe : chaque phrase a un seul trou (___)  à compléter.
-L'étudiant complète les trous un par un dans le terminal.
-La correction utilise la même logique double-passe que le QRO
-(comparaison normalisée → LLM-as-judge si nécessaire).
-"""
-
 from mathutrice.fonctions_python.base_generator import (
     call_llm,
     generate_test,
@@ -29,11 +9,8 @@ from mathutrice.fonctions_python.base_generator import (
     client,
     MODEL,
 )
-# même logique de correction
 from mathutrice.fonctions_python.type_questions.qro_generator import evaluate_answer
 
-
-# ─── PROMPT DE GÉNÉRATION ─────────────────────────────────────────────────────
 
 TROUS_FORMAT = """
 {
@@ -86,14 +63,7 @@ Format attendu :
 """
 
 
-# ─── PARSING & VALIDATION ─────────────────────────────────────────────────────
-
-
 def parse_and_validate(raw: str) -> dict:
-    """
-    Valide que la réponse brute de Mistral respecte le format phrases à trous.
-    Lève ValueError si un champ est manquant ou incohérent.
-    """
     data = parse_json(raw)
 
     enonce = data.get("enonce", "").strip()
@@ -121,7 +91,6 @@ def parse_and_validate(raw: str) -> dict:
     if not all(isinstance(a, str) and a.strip() for a in correct_answers):
         raise ValueError("Toutes les réponses doivent être des chaînes non vides.")
 
-    # Vérifie que chaque phrase contient exactement un ___
     for i, phrase in enumerate(phrases):
         count = phrase.count("___")
         if count == 0:
@@ -140,31 +109,16 @@ def parse_and_validate(raw: str) -> dict:
     }
 
 
-# ─── GÉNÉRATION ───────────────────────────────────────────────────────────────
-
-
 def generate_trous_question(notion: str, niveau: str) -> dict | None:
-    """Génère un exercice phrases à trous validé. Retourne None si échec."""
     prompt = build_prompt(notion, niveau)
     return call_llm(prompt, notion, parse_and_validate)
 
 
 def generate_trous_test(notion: str, niveau: str, n: int) -> list[dict]:
-    """
-    Génère n exercices phrases à trous.
-    Note : chaque exercice contient lui-même plusieurs phrases (3 à 5).
-    """
     return generate_test(notion, niveau, n, generate_trous_question)
 
 
-# ─── INTERFACE CONSOLE ────────────────────────────────────────────────────────
-
-
 def ask_exercice(index: int, total: int, ex: dict) -> tuple[int, int]:
-    """
-    Pose un exercice phrases à trous dans le terminal.
-    Retourne (score_obtenu, total_phrases) pour cet exercice.
-    """
     print_question_header(index, total)
     print(f"\n📖 {ex['enonce']}\n")
     print("Complétez les phrases suivantes (remplacez ___ par votre réponse) :\n")
@@ -180,7 +134,6 @@ def ask_exercice(index: int, total: int, ex: dict) -> tuple[int, int]:
             print(f"     ⚠ Réponse vide. Réponse attendue : {correct}")
             continue
 
-        # Construit un faux dict QRO pour réutiliser evaluate_answer
         q_temp = {"question": phrase, "correct_answer": correct}
         correct_flag, feedback = evaluate_answer(q_temp, user_answer)
 
@@ -200,7 +153,6 @@ def ask_exercice(index: int, total: int, ex: dict) -> tuple[int, int]:
 
 
 def run_test(exercices: list[dict]) -> None:
-    """Lance le test phrases à trous en console et affiche le score final."""
     if not exercices:
         print("Aucun exercice disponible. Abandon.")
         return
@@ -217,9 +169,6 @@ def run_test(exercices: list[dict]) -> None:
         max_total += nb_phrases
 
     display_score(score_total, max_total, "PHRASES À TROUS")
-
-
-# ─── MAIN ─────────────────────────────────────────────────────────────────────
 
 
 def main(notion: str = "nombres complexes", niveau: str = "intermédiaire", n: int = 2):

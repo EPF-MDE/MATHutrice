@@ -1,17 +1,3 @@
-"""The dev sign-in (AUTH_MODE=dev): who it signs in, with which name and role,
-what the session then holds, and the pages and the banner around it.
-
-Most tests run in the process that imported the application, each on an empty
-database of its own. What the application decides once, when it is imported,
-is read from a process per configuration: see `started`.
-
-Which settings the application refuses to start without is in
-test_startup_settings.py, how long a session lasts in test_session_lifetime.py,
-and which addresses are EPF's in test_allowed_email.py.
-
-Run with: uv run pytest tests/test_dev_sign_in.py
-"""
-
 import json
 import os
 import re
@@ -34,14 +20,8 @@ KEY = "test-dev-key"
 LONG_AGO = datetime(2026, 1, 1)
 
 
-# ------------------------------------------------------------------
-# One application, an empty database per test
-# ------------------------------------------------------------------
-
-
 @pytest.fixture
 def db(app, tmp_path):
-    """An empty database, which the routes use for this test."""
     from mathutrice.database import get_session
 
     engine = create_engine(f"sqlite:///{tmp_path}/test.db")
@@ -60,7 +40,6 @@ def db(app, tmp_path):
 
 @pytest.fixture
 def browser(app, db, monkeypatch):
-    """A visitor who is not signed in. No DEV_LOGIN_KEY is set."""
     from mathutrice import settings
     from mathutrice.templating import templates
 
@@ -71,7 +50,6 @@ def browser(app, db, monkeypatch):
 
 @pytest.fixture
 def key_set(browser, monkeypatch):
-    """DEV_LOGIN_KEY is set to KEY."""
     from mathutrice import settings
     from mathutrice.templating import templates
 
@@ -118,18 +96,12 @@ def stored_progressions(db):
 
 
 def session_of(response):
-    """What the session cookie this response sets holds."""
     from mathutrice import settings
 
     signed = TimestampSigner(settings.SESSION_SECRET).unsign(
         response.cookies["session"]
     )
     return json.loads(b64decode(signed))
-
-
-# ------------------------------------------------------------------
-# The sign-in page
-# ------------------------------------------------------------------
 
 
 def headings(page):
@@ -155,7 +127,6 @@ def test_the_page_groups_the_users_by_role_and_counts_them(browser, add_user):
     add_user("c@epf.fr", role="Teacher")
     add_user("d@epf.fr", role="Ghost")
 
-    # A stored role that is none of the three still gets a group of its own.
     assert headings(browser.get("/dev/login").text) == [
         "Student (2)",
         "Teacher (1)",
@@ -211,11 +182,6 @@ def test_the_page_has_a_warning_of_its_own_and_not_the_banner(browser):
 
     assert "devBanner" not in page
     assert "aucune authentification, ne jamais utiliser en production" in page
-
-
-# ------------------------------------------------------------------
-# A sign-in that succeeds
-# ------------------------------------------------------------------
 
 
 def test_a_new_address_becomes_a_student(browser, db):
@@ -338,15 +304,8 @@ def test_a_sign_in_creates_one_progression_per_competence_once(browser, db):
     assert (progression.attempts_count, progression.updated_at) == (0, None)
 
 
-# ------------------------------------------------------------------
-# A sign-in that is refused
-# ------------------------------------------------------------------
-
-
 @pytest.fixture
 def assert_refused(db):
-    """Refused with this status, and nothing happened."""
-
     def check(response, status):
         assert response.status_code == status
         assert "set-cookie" not in response.headers
@@ -381,7 +340,6 @@ def test_a_blank_address_is_refused(browser, assert_refused):
 
 
 def test_an_empty_address_is_refused(browser, assert_refused):
-    """FastAPI counts an empty field as a missing one, before any route code."""
     assert_refused(sign_in(browser, email=""), 422)
 
 
@@ -399,11 +357,6 @@ def test_an_unknown_role_is_refused(browser, assert_refused):
 
 def test_the_address_is_checked_before_the_role(browser, assert_refused):
     assert_refused(sign_in(browser, email="someone@gmail.com", role="Wizard"), 403)
-
-
-# ------------------------------------------------------------------
-# The session, its cookie and the name it carries
-# ------------------------------------------------------------------
 
 
 def test_the_session_holds_the_user_and_nothing_of_the_key(browser, key_set):
@@ -442,7 +395,6 @@ def test_without_a_name_a_known_user_keeps_theirs(browser, add_user):
         ("bob@epf.fr", "Bob"),
         ("BOB.LEPONGE@epf.fr", "Bob Leponge"),
         ("bob.leponge2@epf.fr", "Bob Leponge2"),
-        # str.title() starts a word again after a digit or an apostrophe.
         ("bob2leponge@epf.fr", "Bob2Leponge"),
         ("bob.o'neil@epf.fr", "Bob O'Neil"),
     ],
@@ -473,11 +425,6 @@ def test_signing_out_empties_the_session(browser):
     assert browser.get("/").headers["location"] == "/test_login"
 
 
-# ------------------------------------------------------------------
-# The banner
-# ------------------------------------------------------------------
-
-
 def test_a_page_shows_who_is_signed_in_and_how_to_change(browser):
     sign_in(browser)
 
@@ -504,7 +451,6 @@ def test_the_banner_does_not_say_so_with_a_key(browser, key_set):
 
 
 def test_the_banner_tells_a_visitor_they_are_not_signed_in(browser):
-    """Through the template: every page with the banner asks for a sign-in."""
     from mathutrice.templating import templates
 
     banner = templates.get_template("_dev_banner.html").render(
@@ -512,11 +458,6 @@ def test_the_banner_tells_a_visitor_they_are_not_signed_in(browser):
     )
 
     assert "Non connecté" in banner
-
-
-# ------------------------------------------------------------------
-# Where each role lands
-# ------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("path", ["/", "/teacher", f"/module?id={uuid4()}"])
@@ -550,7 +491,6 @@ def test_a_teacher_gets_the_teacher_page_and_not_the_home(browser):
 
 
 def test_an_admin_gets_both_pages(browser):
-    """Signing in sends an Admin to /teacher, yet / does not send them back."""
     sign_in(browser, role="Admin")
 
     assert browser.get("/teacher").status_code == 200
@@ -568,10 +508,6 @@ def test_a_sign_in_ends_on_a_page_that_opens(app, browser, role, path):
     assert (response.status_code, response.url.path) == (200, path)
 
 
-# ------------------------------------------------------------------
-# What the settings decide when the application is imported
-# ------------------------------------------------------------------
-
 ENTRA = {
     "CLIENT_ID": "c",
     "CLIENT_SECRET": "s",
@@ -587,8 +523,6 @@ CONFIGURATIONS = {
     "entra, key": {"AUTH_MODE": "entra", "DEV_LOGIN_KEY": KEY, **ENTRA},
 }
 
-# Prints what the application registered, then what a signed-in Student gets.
-# The cookie is made here: Entra's own sign-in needs the network.
 PROBE = """
 import json
 import os
@@ -634,8 +568,6 @@ print("PROBE " + json.dumps({
 
 @pytest.fixture(scope="module")
 def started(tmp_path_factory):
-    """What the application shows once started with one of CONFIGURATIONS,
-    in a process of its own, run once per configuration."""
     seen = {}
 
     def start(name):
@@ -677,7 +609,6 @@ IN_ENTRA = ["entra", "entra, key"]
 
 @pytest.mark.parametrize("name", DEV)
 def test_dev_has_the_dev_sign_in_and_not_entras(started, name):
-    """Whatever the case of AUTH_MODE and the spaces around it."""
     seen = started(name)
 
     assert ["GET", "/dev/login"] in seen["routes"]

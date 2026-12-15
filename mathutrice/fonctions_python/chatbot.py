@@ -18,13 +18,6 @@ REGLES DE FORMATAGE OBLIGATOIRES:
 MAX_HISTORY = 10
 
 def chat_stream_with_history(history: list[dict], report_failure=lambda e: None):
-    """
-    Streaming LLM avec historique complet depuis la DB.
-    history = [{"role": "user"|"assistant", "content": "..."}]
-    report_failure(e) reçoit l'échec du LLM avant qu'il ne s'affiche dans le chat.
-    """
-
-    # On ne garde que les 10 derniers
     recent = history[-MAX_HISTORY:]
     messages = [{"role": "system", "content": system_prompt}] + history
 
@@ -50,15 +43,10 @@ def chat_stream_with_history(history: list[dict], report_failure=lambda e: None)
     return full_response
 
 
-# ------------------------------------------------------------------
-# Fonctions legacy (conservées pour compatibilité)
-# ------------------------------------------------------------------
-
 messages_history = [{"role": "system", "content": system_prompt}]
 
 
 def chat(user_input: str) -> str:
-    """Version non-streaming du chat"""
     messages_history.append({"role": "user", "content": user_input})
     try:
         response = client.chat.completions.create(
@@ -73,6 +61,5 @@ def chat(user_input: str) -> str:
 
 
 def reset_conversation():
-    """Reinitialise l'historique legacy"""
     global messages_history
     messages_history = [{"role": "system", "content": system_prompt}]

@@ -1,9 +1,3 @@
-"""
-referentiel.py — Référentiel des notions et compétences
-
-Partagé par fonctions_python et lacune_evaluation.
-"""
-
 REFERENTIEL = {
     "analyse_dimensionnelle": {
         "notion_nom": "Analyse dimensionnelle",

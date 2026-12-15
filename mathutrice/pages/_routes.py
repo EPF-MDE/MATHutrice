@@ -12,11 +12,6 @@ from mathutrice.templating import templates
 router = APIRouter()
 
 
-# ------------------------------------------------------------------
-# TEACHER PAGE
-# ------------------------------------------------------------------
-
-
 @router.get("/teacher", response_class=HTMLResponse)
 async def teacher_page(request: Request):
     user = get_current_user(request)
@@ -31,11 +26,6 @@ async def teacher_page(request: Request):
         "upload.html",
         {"request": request},
     )
-
-
-# ------------------------------------------------------------------
-# HOME
-# ------------------------------------------------------------------
 
 
 @router.get("/", response_class=HTMLResponse)
@@ -62,10 +52,6 @@ async def home_page(
         },
     )
 
-
-# ------------------------------------------------------------------
-# MODULE PAGE
-# ------------------------------------------------------------------
 
 @router.get("/module", response_class=HTMLResponse)
 async def module_page(
@@ -108,10 +94,6 @@ async def module_page(
             "notion_key": notion.referentiel_key,
         },
     )
-
-# ------------------------------------------------------------------
-# QCM PAGE
-# ------------------------------------------------------------------
 
 
 @router.get("/qcm", response_class=HTMLResponse)

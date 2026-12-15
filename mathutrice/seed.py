@@ -1,15 +1,3 @@
-"""seed.py — Données de référence et comptes de démonstration.
-
-Appelé au démarrage, une fois les tables créées. Chaque ligne est insérée
-uniquement si elle manque : sur une base neuve, tout est créé ; sur une base
-déjà remplie, rien n'est écrit. Les comptes de démonstration ne sont créés
-qu'avec AUTH_MODE=dev.
-
-Les notions et les compétences viennent du REFERENTIEL, qui est la source de
-vérité : `referentiel_key` et `referentiel_code` sont les clés par lesquelles
-le reste de l'application retrouve ces lignes.
-"""
-
 import uuid
 from datetime import datetime
 
@@ -18,9 +6,6 @@ from sqlmodel import Session, select
 from mathutrice import models
 from mathutrice.referentiel import REFERENTIEL
 
-# Le REFERENTIEL porte le nom de chaque notion, pas sa description. Ajouter une
-# notion là-bas oblige donc à l'ajouter ici : _description_de() le rappelle
-# plutôt que de laisser passer une description vide.
 NOTION_DESCRIPTIONS = {
     "trigonometrie": (
         "Étude des fonctions trigonométriques, des angles et du cercle "
@@ -47,9 +32,6 @@ NOTION_DESCRIPTIONS = {
     ),
 }
 
-# Un compte par rôle, pour que la connexion de développement ait de quoi
-# choisir sur une base neuve. Aucun secret : ces comptes ne portent pas de
-# mot de passe, seul AUTH_MODE=dev permet de s'y connecter.
 DEMO_USERS = [
     ("eleve@epfedu.fr", "Démo Élève", "Student"),
     ("enseignant@epf.fr", "Démo Enseignant", "Teacher"),
@@ -58,7 +40,6 @@ DEMO_USERS = [
 
 
 def _description_de(referentiel_key: str) -> str:
-    """La description d'une notion, ou une erreur claire si elle manque."""
     try:
         return NOTION_DESCRIPTIONS[referentiel_key]
     except KeyError:
@@ -69,12 +50,10 @@ def _description_de(referentiel_key: str) -> str:
 
 
 def _existe(session: Session, model, champ, valeur) -> bool:
-    """Vrai si une ligne de `model` porte déjà cette valeur sur ce champ."""
     return session.exec(select(model).where(champ == valeur)).first() is not None
 
 
 def _seed_referentiel(session: Session) -> int:
-    """Insère les notions et compétences manquantes. Renvoie le nombre de lignes."""
     inserted = 0
 
     for referentiel_key, notion_data in REFERENTIEL.items():
@@ -115,7 +94,6 @@ def _seed_referentiel(session: Session) -> int:
 
 
 def _seed_users(session: Session) -> int:
-    """Insère les comptes de démonstration manquants. Renvoie le nombre de lignes."""
     inserted = 0
     now = datetime.utcnow()
 
@@ -138,12 +116,6 @@ def _seed_users(session: Session) -> int:
 
 
 def seed_missing(engine, *, demo_accounts: bool) -> None:
-    """Insère les lignes de référence absentes, et les comptes de démonstration
-    absents si `demo_accounts` est vrai.
-
-    Sur une base neuve, tout est créé. Sur une base déjà remplie, aucune
-    écriture n'a lieu : c'est ce qui rend l'appel au démarrage sans effet.
-    """
     with Session(engine) as session:
         inserted = _seed_referentiel(session)
 

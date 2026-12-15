@@ -18,18 +18,8 @@ from mathutrice.templating import templates
 router = APIRouter()
 
 
-# ------------------------------------------------------------------
-# Azure AD configuration
-# ------------------------------------------------------------------
-
-
 SCOPE = ["User.Read"]
 AUTHORITY = f"https://login.microsoftonline.com/{settings.TENANT_ID}"
-
-
-# ------------------------------------------------------------------
-# MSAL helper
-# ------------------------------------------------------------------
 
 
 def get_msal_app():
@@ -40,27 +30,14 @@ def get_msal_app():
     )
 
 
-# ------------------------------------------------------------------
-# Session helper
-# ------------------------------------------------------------------
-
-
 def get_current_user(request: Request):
     return request.session.get("user")
-
-
-# ------------------------------------------------------------------
-# Sign-in helpers
-# ------------------------------------------------------------------
 
 
 ALLOWED_EMAIL_DOMAINS = {"epf.fr", "epfedu.fr"}
 
 
 def is_allowed_email(email: Optional[str]) -> bool:
-    """An address is allowed when its domain, the part after its last @, is
-    one of EPF's whatever its case, and something comes before that @. Only
-    the comparison ignores case: the address is stored as given."""
     local_part, at, domain = (email or "").rpartition("@")
     return bool(at and local_part) and "@" not in local_part and (
         domain.lower() in ALLOWED_EMAIL_DOMAINS
@@ -113,11 +90,6 @@ def sign_in(
     return "/"
 
 
-# ------------------------------------------------------------------
-# LOGIN
-# ------------------------------------------------------------------
-
-
 @router.get("/test_login")
 async def login(request: Request):
     if settings.AUTH_MODE == "dev":
@@ -125,7 +97,6 @@ async def login(request: Request):
 
     msal_app = get_msal_app()
 
-    #state en prod à activer dans /auth en prod
     state = str(uuid.uuid4())
     request.session["oauth_state"] = state
 
@@ -139,11 +110,6 @@ async def login(request: Request):
     )
 
     return RedirectResponse(auth_url)
-
-
-# ------------------------------------------------------------------
-# DEV LOGIN (AUTH_MODE=dev)
-# ------------------------------------------------------------------
 
 
 DEV_ROLES = {"student": "Student", "teacher": "Teacher", "admin": "Admin"}
@@ -235,11 +201,6 @@ if settings.AUTH_MODE == "dev":
     router.post("/dev/login")(dev_login)
 
 
-# ------------------------------------------------------------------
-# AUTH CALLBACK
-# ------------------------------------------------------------------
-
-
 async def auth_callback(
     request: Request,
     code: str = None,
@@ -252,19 +213,6 @@ async def auth_callback(
             f"<h2>❌ Erreur Azure</h2><pre>{error}</pre>",
             status_code=400,
         )
-
-    # Vérification OAuth state désactivée temporairement en préprod
-# À réactiver plus tard avec un state signé ou une session stable.
-    # saved_state = request.session.get("oauth_state")
-
-    # print("STATE URL =", state)
-    # print("STATE SESSION =", saved_state)
-    # print("SESSION CONTENT =", dict(request.session))
-
-    # if not state or state != saved_state:
-    #     return HTMLResponse("<h2>❌ Invalid OAuth state</h2>", status_code=400)
-
-    # request.session.pop("oauth_state", None)
 
     msal_app = get_msal_app()
 
@@ -306,11 +254,6 @@ if settings.AUTH_MODE == "entra":
     router.get("/auth")(auth_callback)
 
 
-# ------------------------------------------------------------------
-# LOGOUT
-# ------------------------------------------------------------------
-
-
 @router.get("/logout")
 async def logout(request: Request):
     request.session.clear()
@@ -326,11 +269,6 @@ async def logout(request: Request):
     )
 
     return RedirectResponse(logout_url)
-
-
-# ------------------------------------------------------------------
-# STOP IMPERSONATE
-# ------------------------------------------------------------------
 
 
 @router.get("/impersonate/stop")
@@ -353,11 +291,6 @@ async def stop_impersonate(request: Request):
     }
 
     return RedirectResponse("/teacher")
-
-
-# ------------------------------------------------------------------
-# IMPERSONATE
-# ------------------------------------------------------------------
 
 
 @router.get("/impersonate/{email}")

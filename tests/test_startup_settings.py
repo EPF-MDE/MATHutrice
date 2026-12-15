@@ -1,12 +1,3 @@
-"""What the application does at startup with its settings: which ones it refuses
-to start without, and what AUTH_MODE opens.
-
-mathutrice.app reads its settings at import time, so each test starts it in a
-process of its own, on a database of its own.
-
-Run with: uv run python -m unittest discover tests
-"""
-
 import json
 import os
 import subprocess
@@ -36,8 +27,6 @@ POSTHOG_SETTINGS = {
     "POSTHOG_ENVIRONMENT": "test",
 }
 
-# Starts the application, lifespan included, then prints what it answers and
-# what its database holds.
 PROBE = """
 import json
 from fastapi.testclient import TestClient
@@ -59,8 +48,6 @@ print("PROBE " + json.dumps(
 
 
 def _start(settings):
-    """Runs the probe with these settings only, whatever .env or the shell say.
-    A setting whose value is None is left unset."""
     with tempfile.TemporaryDirectory() as directory:
         return subprocess.run(
             [sys.executable, "-c", PROBE],

@@ -109,8 +109,8 @@ own container, the image the `Dockerfile` builds from one commit.
 
 Promotion is by hand, in this order:
 
-1. CI is green on the commit: the `architecture`, `tests` and `lint` jobs. None
-   of them builds the image.
+1. CI is green on the commit: the `architecture`, `tests`, `lint` and
+   `comments` jobs. None of them builds the image.
 2. The image is built from that commit, deployed to staging, and checked there.
 3. The same image is deployed to production. A commit that did not run on
    staging does not go to production.
@@ -207,7 +207,8 @@ mathutrice/            the application package
   templates/, static/  the pages
   rag_documents/       PDFs uploaded by teachers (runtime data, kept out of the wheel)
 docs/                  the smoke test, the ADRs and the course's maths exercises
-scripts/               the architecture checks
+scripts/               the architecture checks and the comment check
+lint-rules/            how many comments each file may still hold
 tests/                 the test suite
 ```
 
@@ -221,17 +222,25 @@ tach check
 python scripts/check_cycles.py
 ```
 
-## Tests and lint
+## Tests, lint and comments
 
 ```sh
 python -m pytest
 ruff check
+python scripts/check_comments.py
 ```
 
 The tests need no `.env`, no key and no network. New tests are written with
 pytest, which runs the older `unittest` ones too. ruff's rules are in
-`pyproject.toml`. Both commands run with the two checks above on every push and
+`pyproject.toml`. These commands run with the two checks above on every push and
 every pull request, in `.github/workflows/architecture.yml`.
+
+`check_comments.py` fails when a Python or shell file of `mathutrice/`, `tests/`
+or `scripts/` holds more comments and docstrings than
+`lint-rules/comments-baseline.json` allows: none, for a file it does not list.
+Tool directives such as `# noqa` and shebangs do not count. A decision goes into
+[`docs/adr/`](docs/adr/), the meaning of a term into [`GLOSSARY.md`](GLOSSARY.md),
+and a known shortcut into an issue. The baseline only goes down.
 
 ## Licence
 

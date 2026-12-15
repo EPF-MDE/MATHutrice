@@ -30,35 +30,17 @@ import re
 import logging
 
 
-# ------------------------------------------------------------------
-# Database
-# ------------------------------------------------------------------
-
-
 def create_db_and_tables():
     SQLModel.metadata.create_all(engine)
 
 
-# ------------------------------------------------------------------
-# Production signals — PostHog, off unless POSTHOG_PROJECT_TOKEN is set
-# ------------------------------------------------------------------
-
-# Only the application's own records are exported. HTTP libraries log every
-# request with its full URL, and some LLM endpoints carry a secret in their URL
-# path; a list of their logger names missed httpx2 once, so third-party records
-# stay local, whatever their logger. uvicorn's access log is exported too, on
-# a handler of its own: one line per request, the method and path it answered
-# and its status, from which a route's requests are counted.
 _is_exportable = logging.Filter("mathutrice")
 ACCESS_LOGGER = "uvicorn.access"
 
-# Entra sends the user back to /auth?code=…&state=…, and uvicorn logs that line
-# like any other. A query string ends at the first whitespace.
 _QUERY_STRING = re.compile(r"\?\S+")
 
 
 def _without_query_strings(value):
-    """The value of a log's body or attribute, its URLs cut at the "?"."""
     if value is None or isinstance(value, (bool, int, float)):
         return value
 
@@ -72,12 +54,6 @@ def _without_query_strings(value):
 
 
 class _QueryStringRedactor(LogRecordProcessor):
-    """Redacts every exported record, whichever logger and handler carry it.
-
-    It sits on the provider, ahead of the exporter, so a handler added later
-    is covered too. The lines the host keeps locally are unchanged.
-    """
-
     def on_emit(self, log_record):
         record = log_record.log_record
         record.body = _without_query_strings(record.body)
@@ -91,11 +67,6 @@ class _QueryStringRedactor(LogRecordProcessor):
 
 
 def start_production_signals():
-    """Starts PostHog error tracking and log forwarding.
-
-    Returns the PostHog client and the log provider, or (None, None) when
-    POSTHOG_PROJECT_TOKEN is unset.
-    """
     token = settings.POSTHOG_PROJECT_TOKEN
 
     if not token:
@@ -119,7 +90,6 @@ def start_production_signals():
             }
         )
     )
-    # Processors run in the order they are added: redact, then export.
     provider.add_log_record_processor(_QueryStringRedactor())
     provider.add_log_record_processor(
         BatchLogRecordProcessor(
@@ -133,9 +103,6 @@ def start_production_signals():
     handler.addFilter(_is_exportable)
     logging.getLogger().addHandler(handler)
 
-    # uvicorn's own logging setup stops its access records at that logger, so
-    # the root's handler never sees them. Where they do propagate, the root's
-    # filter turns them away, and each is exported once.
     logging.getLogger(ACCESS_LOGGER).addHandler(
         LoggingHandler(logger_provider=provider)
     )
@@ -165,11 +132,6 @@ async def lifespan(app: FastAPI):
         log_provider.shutdown()
 
 
-# ------------------------------------------------------------------
-# FastAPI app
-# ------------------------------------------------------------------
-
-
 app = FastAPI(lifespan=lifespan)
 
 app.add_middleware(
@@ -190,8 +152,6 @@ elif settings.DEV_LOGIN_KEY:
     print("WARNING: DEV_LOGIN_KEY défini mais ignoré (AUTH_MODE=entra)")
 
 
-# Added before SessionMiddleware, so it runs inside it and reads the session.
-# An exception leaving the context is captured, then raised again.
 @app.middleware("http")
 async def posthog_context(request: Request, call_next):
     if not production_signals.posthog_client:
@@ -206,9 +166,6 @@ async def posthog_context(request: Request, call_next):
         return await call_next(request)
 
 
-# A session ends after 6 hours without a request, as EPF's IT manager set it:
-# the cookie is signed again on every response, so the limit counts from the
-# last request, not from the sign-in.
 SESSION_IDLE_SECONDS = 6 * 3600
 
 app.add_middleware(
@@ -218,11 +175,6 @@ app.add_middleware(
         same_site="lax",
         max_age=SESSION_IDLE_SECONDS,
 )
-
-
-# ------------------------------------------------------------------
-# Paths
-# ------------------------------------------------------------------
 
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -239,11 +191,6 @@ app.include_router(sessions_router)
 app.include_router(conversations_router)
 app.include_router(uploads_router)
 app.include_router(pages_router)
-
-
-# ------------------------------------------------------------------
-# Run app
-# ------------------------------------------------------------------
 
 
 if __name__ == "__main__":

@@ -1,13 +1,3 @@
-"""Production signals must not export a secret carried in LLM_BASE_URL's path,
-must export no query string (a sign-in code travels in one), must export one
-access record per request, must export no excerpt of an answer or of the LLM's
-reply and no value of a failed query, and must report the errors the chat, the
-scores route, the open-answer route and the cleanup job catch, each under its
-own identity.
-
-Run with: uv run python -m unittest discover tests
-"""
-
 import gzip
 import json
 import logging
@@ -64,8 +54,6 @@ class _ChatCompletionStub(BaseHTTPRequestHandler):
 
 
 class _FailingLLMStub(BaseHTTPRequestHandler):
-    """Answers every call with the provider's 500, in Mistral's shape."""
-
     def do_POST(self):
         self.rfile.read(int(self.headers["Content-Length"]))
         body = json.dumps(
@@ -88,8 +76,6 @@ class _FailingLLMStub(BaseHTTPRequestHandler):
 
 
 class _PostHogStub(BaseHTTPRequestHandler):
-    """Records the events it receives, as PostHog's ingestion host would."""
-
     events = []
 
     def do_POST(self):
@@ -112,14 +98,8 @@ def _serve(handler):
     return server
 
 
-# The application's own LLM client is built at import time, from LLM_BASE_URL,
-# so the stub it calls runs before mathutrice.app is imported.
 _llm = _serve(_FailingLLMStub)
 
-# mathutrice.app reads its settings at import time, so they are set first. The
-# database is a file: the chat answers from a worker thread, and an in-memory
-# SQLite database is empty in every thread but the one that created it. dotenv
-# is off, so a contributor's own .env changes nothing here.
 os.environ.update(
     {
         "PYTHON_DOTENV_DISABLED": "1",
@@ -161,15 +141,12 @@ POSTHOG_UNSET = {
 
 
 def _signed_in():
-    """A browser signed in as EMAIL. The lifespan does not run, so the test's
-    own PostHog client stays the app's."""
     browser = TestClient(app.app)
     browser.post("/dev/login", data={"email": EMAIL})
     return browser
 
 
 def _exceptions():
-    """The exceptions PostHog received, as (distinct id, type)."""
     return [
         (e["distinct_id"], e["properties"]["$exception_list"][0]["type"])
         for e in _PostHogStub.events
@@ -178,10 +155,6 @@ def _exceptions():
 
 
 def _ask_the_chat(question):
-    """Signs in, asks the chat one question, returns its answer as streamed.
-
-    The lifespan does not run, so the test's own PostHog client stays the app's.
-    """
     browser = TestClient(app.app)
     browser.post("/dev/login", data={"email": EMAIL})
     response = browser.post("/chat/stream", json={"message": question})
@@ -195,7 +168,6 @@ def _ask_the_chat(question):
 
 
 def _llm_replying(reply):
-    """An LLM client whose every answer is this text."""
     llm = mock.Mock()
     llm.chat.completions.create.return_value.choices = [
         mock.Mock(message=mock.Mock(content=reply))
@@ -204,7 +176,6 @@ def _llm_replying(reply):
 
 
 def _llm_streaming(reply):
-    """An LLM client that streams this text, in one chunk."""
     llm = mock.Mock()
     llm.chat.completions.create.return_value = [
         mock.Mock(choices=[mock.Mock(delta=mock.Mock(content=reply))])
@@ -219,7 +190,6 @@ class ProductionSignalsLogExport(unittest.TestCase):
         self.addCleanup(setattr, root, "handlers", list(root.handlers))
         access = logging.getLogger(app.ACCESS_LOGGER)
         self.addCleanup(setattr, access, "handlers", list(access.handlers))
-        # As in production, where an import-time basicConfig sets it.
         root.setLevel(logging.INFO)
 
         self.exported = InMemoryLogRecordExporter()
@@ -236,8 +206,6 @@ class ProductionSignalsLogExport(unittest.TestCase):
         return [str(log.log_record.body) for log in self.exported.get_finished_logs()]
 
     def test_an_llm_call_exports_no_record_containing_the_path_token(self):
-        # A real request through the client's own transport, whatever it is,
-        # so the test still holds if openai changes its HTTP library.
         stub = ThreadingHTTPServer(("127.0.0.1", 0), _ChatCompletionStub)
         threading.Thread(target=stub.serve_forever, daemon=True).start()
         self.addCleanup(stub.server_close)
@@ -251,7 +219,6 @@ class ProductionSignalsLogExport(unittest.TestCase):
             model="m", messages=[{"role": "user", "content": "hi"}]
         )
 
-        # The token does reach the root logger, so the test is not vacuous.
         self.assertTrue(
             any(TOKEN in r.getMessage() for r in self.reached_root.records)
         )
@@ -269,7 +236,6 @@ class ProductionSignalsLogExport(unittest.TestCase):
         self.assertEqual(self.exported_bodies().count(line), 1)
 
     def test_each_access_record_is_exported_once_where_uvicorn_stops_it(self):
-        # As uvicorn's own logging setup leaves it, under `uvicorn mathutrice.app:app`.
         access = logging.getLogger("uvicorn.access")
         self.addCleanup(setattr, access, "propagate", access.propagate)
         access.propagate = False
@@ -284,7 +250,6 @@ class ProductionSignalsLogExport(unittest.TestCase):
         access = logging.getLogger("uvicorn.access")
         ours = logging.getLogger("mathutrice.app")
 
-        # As uvicorn calls it, with the path in the arguments.
         access.info('%s - "%s %s HTTP/%s" %d', "127.0.0.1:1", "GET", url, "1.1", 302)
         ours.warning("sign-in failed on %s", url)
         ours.warning({"url": url})
@@ -373,7 +338,6 @@ class CaughtLLMFailureReport(unittest.TestCase):
         self.posthog_host = f"http://127.0.0.1:{posthog.server_port}"
 
     def start_signals(self, settings):
-        """Starts production signals as the lifespan does, with these settings."""
         with mock.patch.multiple(app.settings, **settings):
             client, provider = app.start_production_signals()
         if provider:
@@ -431,7 +395,6 @@ class CaughtLLMFailureReport(unittest.TestCase):
         self.assertEqual(_exceptions(), [(EMAIL, "RuntimeError")])
 
     def refuse_messages_of(self, role):
-        """Makes the database itself refuse to save this role's messages."""
         with app.engine.begin() as connection:
             connection.exec_driver_sql(
                 f"CREATE TRIGGER refuse_message BEFORE INSERT ON {MESSAGE_TABLE} "

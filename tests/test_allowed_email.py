@@ -1,9 +1,3 @@
-"""Who may sign in: an address whose domain, the part after its last @, is
-epf.fr or epfedu.fr whatever its case, with something before that @.
-
-Run with: uv run pytest tests/test_allowed_email.py
-"""
-
 import pytest
 from fastapi.testclient import TestClient
 

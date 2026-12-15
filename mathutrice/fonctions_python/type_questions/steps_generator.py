@@ -1,31 +1,3 @@
-"""
-steps_generator.py — Générateur d'exercices step by step
-
-Format JSON produit par Mistral :
-  {
-    "enonce": "Texte complet du problème à résoudre",
-    "questions": [
-      "Étape 1 : ...",
-      "Étape 2 : ...",
-      "Étape n : ..."
-    ],
-    "correct_answers": [
-      "Réponse à l'étape 1",
-      "Réponse à l'étape 2",
-      "Réponse à l'étape n"
-    ]
-  }
-
-Principe : Mistral décompose un problème en étapes dans l'ordre logique
-de résolution. L'étudiant répond étape par étape.
-Si une étape est fausse, le programme le signale et continue quand même
-— pour détecter exactement où est l'erreur de raisonnement.
-
-Différence avec trous_generator :
-  - trous  : phrases à compléter avec un ___ (réponses très courtes)
-  - steps  : questions libres sur chaque étape de résolution (réponses plus longues)
-"""
-
 from mathutrice.fonctions_python.base_generator import (
     call_llm,
     generate_test,
@@ -37,8 +9,6 @@ from mathutrice.fonctions_python.base_generator import (
 )
 from mathutrice.fonctions_python.type_questions.qro_generator import evaluate_answer
 
-
-# ─── PROMPT ───────────────────────────────────────────────────────────────────
 
 STEPS_FORMAT = """
 {
@@ -106,14 +76,7 @@ Format attendu :
 """
 
 
-# ─── PARSING & VALIDATION ─────────────────────────────────────────────────────
-
-
 def parse_and_validate(raw: str) -> dict:
-    """
-    Valide que la réponse brute de Mistral respecte le format step by step.
-    Lève ValueError si un champ est manquant ou incohérent.
-    """
     data = parse_json(raw)
 
     enonce = data.get("enonce", "").strip()
@@ -150,21 +113,7 @@ def parse_and_validate(raw: str) -> dict:
     }
 
 
-# ─── GÉNÉRATION ───────────────────────────────────────────────────────────────
-
-
-# def generate_steps_question(notion: str, niveau: str) -> dict | None:
-#     """Génère un exercice step by step validé. Retourne None si échec."""
-#     prompt = build_prompt(notion, niveau)
-#     return call_llm(prompt, notion, parse_and_validate)
-
-
-# def generate_steps_test(notion: str, niveau: str, n: int) -> list[dict]:
-#     """Génère n exercices step by step."""
-#     return generate_test(notion, niveau, n, generate_steps_question)
 def generate_steps_question(notion_nom: str, competences: list[dict]) -> dict | None:
-    """Génère un exercice step by step à partir de compétences déjà choisies."""
-
     prompt = build_prompt(notion_nom=notion_nom, competences=competences)
 
     return call_llm(prompt, notion_nom, parse_and_validate)
@@ -173,16 +122,6 @@ def generate_steps_question(notion_nom: str, competences: list[dict]) -> dict | 
 def generate_steps_test(
     notion_nom: str, competences_groupes: list[list[dict]]
 ) -> list[dict]:
-    """
-    Génère plusieurs exercices step by step.
-
-    competences_groupes est une liste de listes :
-    [
-        [comp1, comp2, comp3],
-        [comp4, comp5, comp6],
-    ]
-    """
-
     exercices = []
 
     for competences in competences_groupes:
@@ -195,16 +134,7 @@ def generate_steps_test(
     return exercices
 
 
-# ─── INTERFACE CONSOLE ────────────────────────────────────────────────────────
-
-
 def ask_exercice(index: int, total: int, ex: dict) -> tuple[int, int, list[str]]:
-    """
-    Pose un exercice step by step dans le terminal.
-    Affiche toutes les étapes même si l'étudiant se trompe
-    — l'objectif est de détecter exactement où est l'erreur.
-    Retourne (score_obtenu, total_etapes, reponses_etudiant).
-    """
     print_question_header(index, total)
     print(f"\n📋 Énoncé :\n{ex['enonce']}\n")
     print(
@@ -250,7 +180,6 @@ def ask_exercice(index: int, total: int, ex: dict) -> tuple[int, int, list[str]]
 
         print()
 
-    # Résumé de l'exercice
     print(f"  {'═' * 44}")
     print(f"  Score : {score_ex}/{total_ex}")
     if first_error:
@@ -266,7 +195,6 @@ def ask_exercice(index: int, total: int, ex: dict) -> tuple[int, int, list[str]]
 
 
 def run_test(exercices: list[dict]) -> None:
-    """Lance le test step by step en console et affiche le score final."""
     if not exercices:
         print("Aucun exercice disponible. Abandon.")
         return
@@ -275,17 +203,12 @@ def run_test(exercices: list[dict]) -> None:
     score_total = 0
     max_total = 0
 
-    # print_test_header(total_ex, "STEP BY STEP")
-
     for i, ex in enumerate(exercices, 1):
         score_ex, nb_etapes, _ = ask_exercice(i, total_ex, ex)
         score_total += score_ex
         max_total += nb_etapes
 
     display_score(score_total, max_total, "STEP BY STEP")
-
-
-# ─── MAIN ─────────────────────────────────────────────────────────────────────
 
 
 def main(notion: str = "dérivées", niveau: str = "intermédiaire", n: int = 2):

@@ -1,17 +1,3 @@
-"""
-qcm_generator.py — Générateur de questions QCM
-
-Format JSON produit par Mistral :
-  {
-    "question": "Texte de la question",
-    "options": ["rép1", "rép2", "rép3", "rép4"],
-    "answer": "la bonne réponse (identique à l'une des options)"
-  }
-
-Particularité : vérification mathématique via SymPy (verifier.py)
-Les réponses fausses de Mistral sont corrigées automatiquement.
-"""
-
 from mathutrice.fonctions_python.base_generator import (
     call_llm,
     generate_test,
@@ -22,8 +8,6 @@ from mathutrice.fonctions_python.base_generator import (
 )
 from mathutrice.fonctions_python.verifier import apply_verification
 
-
-# ─── PROMPT ───────────────────────────────────────────────────────────────────
 
 QCM_FORMAT = """
 {
@@ -66,14 +50,7 @@ Format attendu :
 """
 
 
-# ─── PARSING & VALIDATION ─────────────────────────────────────────────────────
-
-
 def parse_and_validate(raw: str) -> dict:
-    """
-    Valide que la réponse brute de Mistral respecte le format QCM.
-    Lève ValueError si un champ est manquant ou incorrect.
-    """
     data = parse_json(raw)
 
     question = data.get("question", "").strip()
@@ -100,42 +77,20 @@ def parse_and_validate(raw: str) -> dict:
     return {"question": question, "options": options, "answer": answer.strip()}
 
 
-# ─── POST-PROCESSING : vérification SymPy ─────────────────────────────────────
-
-
 def post_process(question: dict) -> dict:
-    """Applique la vérification mathématique SymPy après validation du format."""
     question = apply_verification(question)
     if question.get("corrected"):
         logger.warning("Réponse de Mistral corrigée par SymPy.")
     return question
 
 
-# ─── GÉNÉRATION ───────────────────────────────────────────────────────────────
-
-
-# def generate_qcm_question(notion: str, niveau: str) -> dict | None:
-#     """Génère une question QCM validée et vérifiée. Retourne None si échec."""
-#     prompt = build_prompt(notion, niveau)
-#     return call_llm(prompt, notion, parse_and_validate, post_process)
-
-
-# def generate_qcm_test(notion: str, niveau: str, n: int) -> list[dict]:
-#     """Génère un test de n questions QCM."""
-#     return generate_test(notion, niveau, n, generate_qcm_question)
-
-
 def generate_qcm_question(notion_nom: str, competence: dict) -> dict | None:
-    """Génère une question QCM validée à partir d'une compétence déjà choisie."""
-
     prompt = build_prompt(notion_nom=notion_nom, competence=competence)
 
     return call_llm(prompt, notion_nom, parse_and_validate, post_process)
 
 
 def generate_qcm_test(notion_nom: str, competences: list[dict]) -> list[dict]:
-    """Génère un test QCM à partir d'une liste de compétences déjà choisies."""
-
     questions = []
 
     for competence in competences:
@@ -148,11 +103,7 @@ def generate_qcm_test(notion_nom: str, competences: list[dict]) -> list[dict]:
     return questions
 
 
-# ─── INTERFACE CONSOLE ────────────────────────────────────────────────────────
-
-
 def ask_question(index: int, total: int, q: dict) -> tuple[bool, str]:
-    """Pose une question QCM dans le terminal. Retourne (correct, option_choisie)."""
     verified = q.get("verified", False)
     corrected = q.get("corrected", False)
 
@@ -186,9 +137,7 @@ def ask_question(index: int, total: int, q: dict) -> tuple[bool, str]:
     return correct, chosen
 
 
-# Faut faire un main globale des 3 formats
 def run_test(questions: list[dict]) -> None:
-    """Lance le test QCM en console et affiche le score final."""
     if not questions:
         print("Aucune question disponible. Abandon.")
         return
@@ -196,22 +145,9 @@ def run_test(questions: list[dict]) -> None:
     total = len(questions)
     score = 0
 
-    # print_test_header(total, "QCM")
-
     for i, q in enumerate(questions, 1):
         correct, _ = ask_question(i, total, q)
         if correct:
             score += 1
 
     display_score(score, total, "QCM")
-
-
-# # ─── MAIN ─────────────────────────────────────────────────────────────────────
-
-# def main(notion: str = "trigonométrie", niveau: str = "intermédiaire", n: int = 3):
-#     questions = generate_qcm_test(notion=notion, niveau=niveau, n=n)
-#     run_test(questions)
-
-
-# if __name__ == "__main__":
-#     main(notion="trigonométrie", niveau="intermédiaire", n=3)
