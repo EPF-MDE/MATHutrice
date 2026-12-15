@@ -7,11 +7,16 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
+from uuid import uuid4
 
+import httpx
+import psycopg2
 from fastapi.testclient import TestClient
-from openai import OpenAI
+from openai import APIStatusError, APITimeoutError, InternalServerError, OpenAI
 from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter
+from sqlalchemy import create_engine, event
 from sqlalchemy.exc import IntegrityError
+from sqlmodel import Session
 
 TOKEN = "s3cr3t-path-token"
 
@@ -115,10 +120,18 @@ os.environ.update(
     }
 )
 
-from mathutrice import app, llm_client, models, production_signals  # noqa: E402
+from mathutrice import (  # noqa: E402
+    app,
+    llm_client,
+    migrations,
+    models,
+    production_signals,
+)
 from mathutrice.conversations import cleanup  # noqa: E402
+from mathutrice.database import get_session  # noqa: E402
 from mathutrice.fonctions_python import (  # noqa: E402
     base_generator,
+    main,
     session_generator,
     verifier,
 )
@@ -180,6 +193,70 @@ def _llm_streaming(reply):
         mock.Mock(choices=[mock.Mock(delta=mock.Mock(content=reply))])
     ]
     llm.chat.completions.create.return_value = (event for event in events)
+    return llm
+
+
+NOTION = {"notion_key": "trigonometrie"}
+ANSWER = "réponse-élève"
+QUESTION = {"question": "q", "correct_answer": "1", "user_answer": ANSWER}
+FEEDBACK = {
+    **QUESTION,
+    **NOTION,
+    "attempt": 2,
+    "competence": {"code": "tr01", "nom": "n", "niveau": "basique"},
+    "notion_nom": "Trigonométrie",
+    "question_type": "qro",
+}
+HISTORY = {
+    **NOTION,
+    "session_type": "entrainement",
+    "score_total": 1,
+    "score_max": 2,
+    "type_stats": {},
+}
+SUBMIT = {
+    **NOTION,
+    "competences_dict": {"tr01": True},
+    "question_type": "qcm",
+    "question_niveau": "basique",
+}
+ROUTES_AND_THE_TABLE_THEY_NEED = [
+    ("POST", "/session/reset", NOTION, "progression"),
+    ("POST", "/session/positioning", NOTION, "progression"),
+    ("POST", "/session/next", NOTION, "progression"),
+    ("POST", "/session/submit", SUBMIT, "progression"),
+    ("POST", "/session/history", HISTORY, "session_history"),
+    ("GET", "/session/history", NOTION, "session_history"),
+    (
+        "POST",
+        "/session/next_targeted",
+        {**NOTION, "competence_code": "tr01"},
+        "progression",
+    ),
+    ("POST", "/session/training_started", NOTION, "notion_progress"),
+    ("POST", "/session/evaluation", NOTION, "progression"),
+    ("GET", "/session/recommendations", NOTION, "module_recommendation"),
+]
+
+
+def _send(browser, method, path, body):
+    if method == "GET":
+        return browser.get(path, params=body)
+    return browser.post(path, json=body)
+
+
+def _refused_by_the_provider(quoted):
+    request = httpx.Request("POST", "http://llm.invalid/v1")
+    return APIStatusError(
+        f"Error code: 402 - {{'input': '{quoted}'}}",
+        response=httpx.Response(402, request=request),
+        body=None,
+    )
+
+
+def _llm_failing(*errors):
+    llm = mock.Mock()
+    llm.chat.completions.create.side_effect = errors
     return llm
 
 
@@ -328,6 +405,52 @@ class ProductionSignalsLogExport(unittest.TestCase):
         self.assertIn("'answer' doit être identique", exported)
         self.assertNotIn("réponse-", exported)
 
+    def test_a_retried_llm_call_is_exported_without_what_the_provider_quotes(self):
+        refusal = InternalServerError(
+            f"Error code: 503 - {{'input': '{ANSWER}'}}",
+            response=httpx.Response(
+                503,
+                headers={"retry-after": "0"},
+                request=httpx.Request("POST", "http://llm.invalid/v1"),
+            ),
+            body=None,
+        )
+        llm = _llm_replying("ok")
+        reply = llm.chat.completions.create.return_value
+        llm.chat.completions.create.side_effect = [refusal, reply]
+
+        with mock.patch.object(llm_client, "client", llm):
+            self.assertEqual(llm_client.complete("p"), "ok")
+
+        self.assertEqual(
+            self.exported_bodies(),
+            ["LLM call retried in 0 s: InternalServerError: Error code: 503"],
+        )
+
+    def test_a_lost_question_is_exported_without_what_the_provider_quotes(self):
+        generate = mock.Mock(side_effect=_refused_by_the_provider(ANSWER))
+
+        main.generate_what_the_llm_allows(generate, "n", [{}])
+
+        self.assertEqual(
+            self.exported_bodies(),
+            ["Question abandonnée, APIStatusError: Error code: 402"],
+        )
+
+    def test_a_refused_correction_is_exported_without_what_the_provider_quotes(self):
+        llm = _llm_failing(_refused_by_the_provider(ANSWER))
+
+        with mock.patch.object(llm_client, "client", llm):
+            qro_generator.is_correct_llm("q", "1", ANSWER)
+
+        self.assertEqual(
+            self.exported_bodies(),
+            [
+                "Correction LLM échouée, APIStatusError: Error code: 402. "
+                "Fallback sur comparaison simple."
+            ],
+        )
+
 
 class CaughtLLMFailureReport(unittest.TestCase):
     def setUp(self):
@@ -452,6 +575,214 @@ class CaughtLLMFailureReport(unittest.TestCase):
         client.shutdown()
 
         self.assertEqual(_exceptions(), [("mathutrice-cleanup", "RuntimeError")])
+
+    def fail_queries_on(self, table):
+        def refuse(connection, cursor, statement, *rest):
+            if f" {table}" in statement.replace("\n", " "):
+                raise RuntimeError("refused")
+
+        event.listen(app.engine, "before_cursor_execute", refuse)
+        return lambda: event.remove(app.engine, "before_cursor_execute", refuse)
+
+    def sent(self):
+        return json.dumps(_PostHogStub.events, ensure_ascii=False)
+
+    def test_an_error_each_route_catches_is_reported_once(self):
+        for method, path, body, table in ROUTES_AND_THE_TABLE_THEY_NEED:
+            with self.subTest(f"{method} {path}"):
+                _PostHogStub.events = []
+                client = self.start_signals({"POSTHOG_HOST": self.posthog_host})
+                browser = _signed_in()
+                accept = self.fail_queries_on(table)
+                try:
+                    response = _send(browser, method, path, body)
+                finally:
+                    accept()
+                client.shutdown()
+
+                self.assertEqual(response.status_code, 500)
+                self.assertEqual(response.json(), {"ok": False, "error": "refused"})
+                self.assertEqual(_exceptions(), [(EMAIL, "RuntimeError")])
+
+    def test_a_refused_llm_call_is_reported_without_what_the_provider_quotes(self):
+        error = _refused_by_the_provider(ANSWER)
+        in_error = {"ok": False, "error": str(error)}
+        corrected = {"ok": True, "correct": False, "feedback": ""}
+        for path, body, status, answer in [
+            ("/session/next", NOTION, 500, in_error),
+            ("/session/feedback", FEEDBACK, 500, in_error),
+            ("/session/evaluate_qro", QUESTION, 200, corrected),
+        ]:
+            with self.subTest(path):
+                _PostHogStub.events = []
+                client = self.start_signals({"POSTHOG_HOST": self.posthog_host})
+                llm = _llm_failing(_refused_by_the_provider(ANSWER))
+                with mock.patch.object(llm_client, "client", llm):
+                    response = _signed_in().post(path, json=body)
+                client.shutdown()
+
+                self.assertEqual(response.status_code, status)
+                self.assertEqual(response.json(), answer)
+                self.assertEqual(_exceptions(), [(EMAIL, "APIStatusError")])
+                self.assertIn("Error code: 402", self.sent())
+                self.assertNotIn(ANSWER, self.sent())
+
+    def test_a_reply_that_cannot_be_read_is_reported_without_its_text(self):
+        for path, body, error in [
+            ("/session/feedback", FEEDBACK, "JSONDecodeError"),
+            ("/session/evaluate_qro", QUESTION, "ValueError"),
+        ]:
+            with self.subTest(path):
+                _PostHogStub.events = []
+                client = self.start_signals({"POSTHOG_HOST": self.posthog_host})
+                llm = _llm_replying(f"Tu as répondu {ANSWER}")
+                with mock.patch.object(llm_client, "client", llm):
+                    response = _signed_in().post(path, json=body)
+                client.shutdown()
+
+                self.assertEqual(response.status_code, 200)
+                self.assertTrue(response.json()["ok"])
+                self.assertEqual(len(_exceptions()), 1)
+                self.assertIn(f'"type": "{error}"', self.sent())
+                self.assertNotIn(ANSWER, self.sent())
+
+    def test_a_refused_row_is_reported_without_its_values(self):
+        client = self.start_signals({"POSTHOG_HOST": self.posthog_host})
+        with app.engine.begin() as connection:
+            connection.exec_driver_sql(
+                "CREATE TRIGGER refuse_message BEFORE INSERT ON session_history "
+                "BEGIN SELECT RAISE(ABORT, 'refused'); END"
+            )
+        self.addCleanup(self.accept_messages)
+
+        response = _signed_in().post(
+            "/session/history", json={**HISTORY, "session_type": ANSWER}
+        )
+        client.shutdown()
+
+        self.assertEqual(response.status_code, 500)
+        self.assertEqual(len(_exceptions()), 1)
+        self.assertIn("INSERT INTO", self.sent())
+        self.assertNotIn(ANSWER, self.sent())
+
+    def test_a_postgresql_refusal_is_reported_without_the_text_it_quotes(self):
+        for refusal, text in [
+            (
+                psycopg2.errors.CheckViolation,
+                f"new row violates a check\nDETAIL:  Failing row contains ({ANSWER}).\n",
+            ),
+            (
+                psycopg2.errors.InvalidTextRepresentation,
+                f'invalid input syntax for type uuid: "a\n[SQL: {ANSWER}"\n',
+            ),
+        ]:
+            with self.subTest(refusal.__name__):
+                _PostHogStub.events = []
+                client = self.start_signals({"POSTHOG_HOST": self.posthog_host})
+                error = IntegrityError(
+                    "INSERT INTO t", {}, refusal(text), hide_parameters=True
+                )
+                error.__cause__ = error.orig
+                browser = _signed_in()
+
+                with mock.patch.object(
+                    session_generator, "get_competence_map_by_codes", side_effect=error
+                ):
+                    browser.get("/session/scores?notion_key=trigonometrie")
+                client.shutdown()
+
+                self.assertEqual(len(_exceptions()), 1)
+                self.assertIn(refusal.__name__, self.sent())
+                self.assertIn("[SQL: INSERT INTO t]", self.sent())
+                self.assertNotIn(ANSWER, self.sent())
+
+    @unittest.skipUnless(
+        os.environ.get("TEST_POSTGRES_URL"), "TEST_POSTGRES_URL is not set"
+    )
+    def test_a_row_postgresql_refuses_is_reported_without_its_values(self):
+        url = os.environ["TEST_POSTGRES_URL"]
+        schema = f"test_{uuid4().hex}"
+        server = create_engine(url)
+        self.addCleanup(server.dispose)
+        with server.begin() as connection:
+            connection.exec_driver_sql(f"CREATE SCHEMA {schema}")
+        engine = create_engine(
+            url,
+            hide_parameters=True,
+            connect_args={"options": f"-csearch_path={schema}"},
+        )
+
+        def drop_the_schema():
+            engine.dispose()
+            with server.begin() as connection:
+                connection.exec_driver_sql(f"DROP SCHEMA {schema} CASCADE")
+
+        self.addCleanup(drop_the_schema)
+        migrations.upgrade(engine)
+        app.seed_missing(engine, demo_accounts=True)
+        with engine.begin() as connection:
+            connection.exec_driver_sql(
+                "ALTER TABLE session_history ADD CHECK (length(session_type) < 5)"
+            )
+
+        def session_on_postgresql():
+            with Session(engine) as session:
+                yield session
+
+        app.app.dependency_overrides[get_session] = session_on_postgresql
+        self.addCleanup(app.app.dependency_overrides.pop, get_session)
+        client = self.start_signals({"POSTHOG_HOST": self.posthog_host})
+
+        response = _signed_in().post(
+            "/session/history", json={**HISTORY, "session_type": ANSWER}
+        )
+        client.shutdown()
+
+        self.assertEqual(response.status_code, 500)
+        self.assertIn("Failing row contains", response.json()["error"])
+        self.assertEqual(_exceptions(), [(EMAIL, "IntegrityError")])
+        self.assertIn("CheckViolation", self.sent())
+        self.assertIn("INSERT INTO", self.sent())
+        self.assertNotIn(ANSWER, self.sent())
+
+    def test_a_test_reports_each_cause_of_its_missing_questions_once(self):
+        client = self.start_signals({"POSTHOG_HOST": self.posthog_host})
+        timeout = APITimeoutError(httpx.Request("POST", "http://llm.invalid/v1"))
+        errors = [timeout] + [_refused_by_the_provider(ANSWER) for _ in range(30)]
+        llm = _llm_failing(*errors)
+        browser = _signed_in()
+        causes = [(EMAIL, "APITimeoutError"), (EMAIL, "APIStatusError")]
+
+        with mock.patch.object(llm_client, "client", llm):
+            response = browser.post(
+                "/session/evaluation", json={**NOTION, "n_questions": 20}
+            )
+            second = browser.post("/session/positioning", json=NOTION)
+        client.shutdown()
+
+        self.assertEqual((response.status_code, second.status_code), (503, 503))
+        self.assertGreater(llm.chat.completions.create.call_count, 20)
+        self.assertEqual(_exceptions(), [*causes, causes[1]])
+        self.assertNotIn(ANSWER, self.sent())
+
+    def test_an_expected_refusal_sends_nothing(self):
+        client = self.start_signals({"POSTHOG_HOST": self.posthog_host})
+        browser = _signed_in()
+        unknown = {"notion_key": "inconnue"}
+
+        refused = [
+            browser.get("/session/check", params=unknown),
+            browser.post("/session/positioning", json=unknown),
+            browser.post("/session/next", json=unknown),
+        ]
+        saved = browser.post(
+            "/session/history", json={**HISTORY, "started_at": "hier"}
+        )
+        client.shutdown()
+
+        self.assertEqual([r.status_code for r in refused], [400, 400, 400])
+        self.assertEqual(saved.status_code, 200)
+        self.assertEqual(_exceptions(), [])
 
     def test_the_answer_is_the_same_with_production_signals_on_or_off(self):
         self.assertIsNone(self.start_signals(POSTHOG_UNSET))

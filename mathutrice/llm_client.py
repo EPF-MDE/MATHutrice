@@ -20,6 +20,7 @@ from openai import (
 )
 
 from mathutrice import settings
+from mathutrice.production_signals import described
 
 MODEL = settings.LLM_MODEL
 LLMError = OpenAIError
@@ -134,7 +135,7 @@ def _retried(call):
             pause = _pause_asked(error, default)
             if pause >= _seconds_left():
                 raise
-            logger.warning(f"LLM call retried in {pause:g} s: {error}")
+            logger.warning(f"LLM call retried in {pause:g} s: {described(error)}")
             time.sleep(pause)
     return call()
 

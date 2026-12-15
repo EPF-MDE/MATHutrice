@@ -3,6 +3,7 @@ import json
 import logging
 
 from mathutrice.llm_client import complete
+from mathutrice.production_signals import described
 
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s | %(message)s")
@@ -42,7 +43,7 @@ def call_llm(
             return question
 
         except ValueError as e:
-            logger.warning(f"Tentative {attempt}/{MAX_RETRIES} échouée — {e}")
+            logger.warning(f"Tentative {attempt}/{MAX_RETRIES} échouée, {described(e)}")
             if attempt == MAX_RETRIES:
                 logger.error(
                     f"Abandon après {MAX_RETRIES} tentatives pour notion='{notion}'"

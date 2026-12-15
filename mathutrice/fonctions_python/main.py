@@ -22,6 +22,7 @@ from mathutrice.lacune_evaluation.LLM_as_Evaluator import (
     afficher_resultat,
 )
 from mathutrice.llm_client import LLMError
+from mathutrice.production_signals import described, report_once_per_request
 from mathutrice.referentiel import REFERENTIEL
 
 logger = logging.getLogger(__name__)
@@ -114,7 +115,8 @@ def generate_what_the_llm_allows(generate, notion_nom: str, choices: list) -> li
         try:
             questions.extend(generate(notion_nom, [choice]))
         except LLMError as error:
-            logger.error(f"Question abandonnée, {type(error).__name__} : {error}")
+            report_once_per_request(error)
+            logger.error(f"Question abandonnée, {described(error)}")
     return questions
 
 

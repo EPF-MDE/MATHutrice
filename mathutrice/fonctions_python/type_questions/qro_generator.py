@@ -8,6 +8,7 @@ from mathutrice.fonctions_python.base_generator import (
     logger,
 )
 from mathutrice.llm_client import complete
+from mathutrice.production_signals import described, report_caught_exception
 
 
 QRO_FORMAT = """
@@ -119,8 +120,9 @@ def is_correct_llm(
         return correct, feedback
 
     except Exception as e:
+        report_caught_exception(e)
         logger.warning(
-            f"Correction LLM échouée : {e}. Fallback sur comparaison simple."
+            f"Correction LLM échouée, {described(e)}. Fallback sur comparaison simple."
         )
         return is_correct_simple(user_answer, correct_answer), ""
 

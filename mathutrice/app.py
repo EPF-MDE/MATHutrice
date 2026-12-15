@@ -79,6 +79,7 @@ def start_production_signals():
         token,
         host=host,
         enable_exception_autocapture=True,
+        before_send=production_signals.without_quoted_texts,
         super_properties={"environment": environment},
     )
 
@@ -158,6 +159,8 @@ elif settings.DEV_LOGIN_KEY:
 async def posthog_context(request: Request, call_next):
     if not production_signals.posthog_client:
         return await call_next(request)
+
+    production_signals.start_a_request()
 
     with posthog.new_context(client=production_signals.posthog_client):
         user = request.session.get("user")
