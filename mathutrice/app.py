@@ -13,7 +13,7 @@ from pydantic import BaseModel
 from typing import List as TList, Optional
 from urllib.parse import unquote
 from contextlib import asynccontextmanager
-from sqlmodel import SQLModel, select, delete
+from sqlmodel import SQLModel, select, delete, func
 from dotenv import load_dotenv
 from mathutrice.database import engine, get_session, Session
 from mathutrice.database import Session as DBSession
@@ -87,13 +87,22 @@ def cleanup_old_conversations():
         delete_old_conversations()
 
 
-def delete_old_conversations():
+def delete_old_conversations(now: Optional[datetime] = None):
+    """Deletes each conversation in which nothing was said for 24 hours, with
+    its messages. A conversation without a message counts from its start."""
     with DBSession(engine) as session:
-        cutoff = datetime.utcnow() - timedelta(hours=24)
+        cutoff = (now or datetime.utcnow()) - timedelta(hours=24)
 
+        last_message_at = (
+            select(func.max(models.Message.sent_at))
+            .where(
+                models.Message.conversation_id == models.Conversation.conversation_id
+            )
+            .scalar_subquery()
+        )
         old_conv_ids = session.exec(
             select(models.Conversation.conversation_id).where(
-                models.Conversation.started_at < cutoff
+                func.coalesce(last_message_at, models.Conversation.started_at) < cutoff
             )
         ).all()
 
