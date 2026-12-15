@@ -275,35 +275,34 @@ def without_duplicates(questions: list[dict]) -> list[dict]:
     return list(unique_questions.values())
 
 
+POSITIONING_SPLIT = {"basique": (1, 1, 1), "solide": (2, 2, 1), "expert": (1, 1, 0)}
+
+
+def split_by_type(total: int) -> tuple[int, int, int]:
+    qcm = max(1, round(total * 0.5))
+    qro = min(total - qcm, max(1, round(total * 0.3)))
+    return qcm, qro, total - qcm - qro
+
+
+def masters_everything(notion_data: dict) -> bool:
+    return all(c["score"] >= 1.0 for c in notion_data["competences"])
+
+
 def generate_positioning_session(notion_key: str, notion_data: dict) -> dict:
     notion_nom = notion_data["notion_nom"]
+    questions = []
 
-    q_basique = generate_mixed_test(
-        notion=notion_key,
-        niveau="basique",
-        n_qcm=1,
-        n_qro=1,
-        n_steps=1,
-        notion_data_override=notion_data,
-    )
-    q_solide = generate_mixed_test(
-        notion=notion_key,
-        niveau="solide",
-        n_qcm=3,
-        n_qro=2,
-        n_steps=1,
-        notion_data_override=notion_data,
-    )
-    q_expert = generate_mixed_test(
-        notion=notion_key,
-        niveau="expert",
-        n_qcm=1,
-        n_qro=1,
-        n_steps=0,
-        notion_data_override=notion_data,
-    )
+    for niveau, (n_qcm, n_qro, n_steps) in POSITIONING_SPLIT.items():
+        questions += generate_mixed_test(
+            notion=notion_key,
+            niveau=niveau,
+            n_qcm=n_qcm,
+            n_qro=n_qro,
+            n_steps=n_steps,
+            notion_data_override=notion_data,
+        )
 
-    questions = without_duplicates(q_basique + q_solide + q_expert)
+    questions = without_duplicates(questions)
     random.shuffle(questions)
 
     return {
@@ -312,6 +311,7 @@ def generate_positioning_session(notion_key: str, notion_data: dict) -> dict:
         "notion_key": notion_key,
         "niveau_eleve": "mixte",
         "questions": questions,
+        "n_questions_asked": sum(map(sum, POSITIONING_SPLIT.values())),
     }
 
 

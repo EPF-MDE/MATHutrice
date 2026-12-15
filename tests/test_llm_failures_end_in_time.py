@@ -112,7 +112,7 @@ def test_a_call_refused_once_costs_no_question(alice, llm_stub, limits, mode):
     response, _ = ask(alice, EVALUATION)
 
     assert response.status_code == 200
-    assert llm_stub.calls == 1 + 6
+    assert llm_stub.calls == 1 + 5
 
 
 def test_a_wait_asked_by_the_llm_past_the_deadline_is_not_waited(
@@ -194,7 +194,7 @@ def test_an_empty_reply_is_asked_again(alice, llm_stub, limits):
     response, _ = ask(alice, EVALUATION)
 
     assert response.status_code == 200
-    assert llm_stub.calls == 1 + 6
+    assert llm_stub.calls == 1 + 5
 
 
 def test_a_chat_ends_when_the_llm_hangs_and_is_retried_when_refused(

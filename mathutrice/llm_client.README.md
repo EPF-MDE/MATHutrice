@@ -35,7 +35,7 @@ connections stay free for other users.
 | Who calls | On failure |
 | --- | --- |
 | `fonctions_python/base_generator.py`, `call_llm` | An invalid reply is asked again, up to `MAX_RETRIES`. An `LLMError` goes up to the caller |
-| `fonctions_python/main.py`, `generate_mixed_test` | The two tests lose that question, the log says why, the next one is tried. With no question at all the route answers 503 and an error the page shows |
+| `fonctions_python/main.py`, `generate_mixed_test` | The two tests lose that question, the log says why, the next one is tried. The answer holds `n_questions_asked` and `n_questions`, the number delivered, and the page shows both before the first question of a shorter test. With no question at all the route answers 503 and an error the page shows |
 | `sessions/_routes.py`, the training routes | 500 with the error: an empty list would make the page ask again without end |
 | `sessions/_routes.py`, `feedback_endpoint` | 500 for the feedback itself; the diagnosis that follows is left out |
 | `fonctions_python/chatbot.py`, `chat_stream_with_history` | `Erreur: ...` in the stream, as if it were the answer, and a report to PostHog when it is on |

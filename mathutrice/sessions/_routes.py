@@ -21,7 +21,9 @@ from mathutrice.fonctions_python.session_generator import (
     get_competence_map_by_codes,
     init_progressions_for_user,
     is_first_session,
+    masters_everything,
     persist_score_update,
+    split_by_type,
     without_duplicates,
 )
 from mathutrice.fonctions_python.type_questions.qcm_generator import (
@@ -42,9 +44,26 @@ from mathutrice.templating import templates
 router = APIRouter()
 
 
-def no_question_could_be_prepared():
-    error = "Aucune question n'a pu être préparée. Réessaie dans quelques minutes."
-    return JSONResponse(status_code=503, content={"ok": False, "error": error})
+def answer_with_a_test(
+    notion_data: dict, questions: list, n_questions_asked: int, **details
+):
+    numbers = {
+        "n_questions": len(questions),
+        "n_questions_asked": n_questions_asked,
+    }
+    if questions:
+        return {"ok": True, **details, "questions": questions, **numbers}
+
+    mastered = masters_everything(notion_data)
+    if mastered:
+        status = 409
+        error = "Tu maîtrises déjà toutes les compétences de cette notion."
+    else:
+        status = 503
+        error = "Aucune question n'a pu être préparée. Réessaie dans quelques minutes."
+
+    content = {"ok": False, "error": error, "mastered": mastered, **numbers}
+    return JSONResponse(status_code=status, content=content)
 
 
 def get_referentiel():
@@ -327,10 +346,7 @@ async def positioning_endpoint(
             generate_positioning_session, data.notion_key, notion_data
         )
 
-        if not result["questions"]:
-            return no_question_could_be_prepared()
-
-        return {"ok": True, **result}
+        return answer_with_a_test(notion_data, **result)
 
     except ValueError as e:
         return JSONResponse(status_code=400, content={"ok": False, "error": str(e)})
@@ -1060,63 +1076,28 @@ async def evaluation_endpoint(
         n_sol = max(1, round(n * 0.5))
         n_exp = max(1, n - n_bas - n_sol)
 
-        def split(total):
-            if total <= 0:
-                return 0, 0, 0
-
-            qcm = max(1, round(total * 0.5))
-            qro = max(1, round(total * 0.3))
-            sbs = max(0, total - qcm - qro)
-
-            return qcm, qro, sbs
-
         notion_data = build_notion_data_with_scores(data.notion_key, sso_id, session)
-        notion_nom = notion_data["notion_nom"]
         session.close()
 
-        q_bas = await in_a_thread(
-            generate_mixed_test,
-            notion=data.notion_key,
-            niveau="basique",
-            n_qcm=split(n_bas)[0],
-            n_qro=split(n_bas)[1],
-            n_steps=split(n_bas)[2],
-            notion_data_override=notion_data,
-        )
+        questions = []
+        for niveau, total in (("basique", n_bas), ("solide", n_sol), ("expert", n_exp)):
+            n_qcm, n_qro, n_steps = split_by_type(total)
+            questions += await in_a_thread(
+                generate_mixed_test,
+                notion=data.notion_key,
+                niveau=niveau,
+                n_qcm=n_qcm,
+                n_qro=n_qro,
+                n_steps=n_steps,
+                notion_data_override=notion_data,
+            )
 
-        q_sol = await in_a_thread(
-            generate_mixed_test,
-            notion=data.notion_key,
-            niveau="solide",
-            n_qcm=split(n_sol)[0],
-            n_qro=split(n_sol)[1],
-            n_steps=split(n_sol)[2],
-            notion_data_override=notion_data,
-        )
-
-        q_exp = await in_a_thread(
-            generate_mixed_test,
-            notion=data.notion_key,
-            niveau="expert",
-            n_qcm=split(n_exp)[0],
-            n_qro=split(n_exp)[1],
-            n_steps=split(n_exp)[2],
-            notion_data_override=notion_data,
-        )
-
-        questions = without_duplicates(q_bas + q_sol + q_exp)
-
-        if not questions:
-            return no_question_could_be_prepared()
-
+        questions = without_duplicates(questions)
         random.shuffle(questions)
 
-        return {
-            "ok": True,
-            "questions": questions,
-            "notion_nom": notion_nom,
-            "n_questions": len(questions),
-        }
+        return answer_with_a_test(
+            notion_data, questions, n, notion_nom=notion_data["notion_nom"]
+        )
 
     except Exception as e:
         return JSONResponse(status_code=500, content={"ok": False, "error": str(e)})
