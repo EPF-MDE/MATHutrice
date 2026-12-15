@@ -1,12 +1,22 @@
-import re
+import ast
 import logging
+import re
+import sys
+import time
+from contextlib import contextmanager
+from decimal import Decimal
+from itertools import count
+from tokenize import TokenError
+
+import sympy
 from sympy import (
     sympify, simplify, trigsimp, cancel, cos, sin, tan, pi, sqrt, I,
     Rational, symbols, diff, expand, Abs, arg, conjugate, im, re as Re,
-    parse_expr, SympifyError
+    SympifyError
 )
 from sympy.parsing.sympy_parser import (
-    standard_transformations, implicit_multiplication_application
+    eval_expr, implicit_multiplication_application, standard_transformations,
+    stringify_expr
 )
 
 logger = logging.getLogger(__name__)
@@ -16,15 +26,98 @@ TRANSFORMATIONS = standard_transformations + (implicit_multiplication_applicatio
 x = symbols('x')
 
 
+FUNCTIONS = (
+    "sqrt", "cbrt", "exp", "log", "ln", "Abs", "cos", "sin", "tan", "cot", "sec",
+    "csc", "acos", "asin", "atan", "cosh", "sinh", "tanh", "conjugate", "arg", "re",
+    "im", "Rational", "factorial",
+)
+NUMBERS = ("Integer", "Float", "I", "E", "pi")
+KNOWN_NAMES = {
+    "__builtins__": {},
+    "abs": sympy.Abs,
+    "Symbol": sympy.Symbol,
+    "Function": sympy.Function,
+    **{name: getattr(sympy, name) for name in FUNCTIONS + NUMBERS},
+}
+ALLOWED_TEXT = re.compile(r"(?:[^\W_]|[-+*/^()!,. ])+")
+MAX_LENGTH = 100
+MAX_BITS = 512
+MAX_QUESTION_LENGTH = 2000
+MAX_SECONDS = 1.0
+
+
+class TooLong(BaseException):
+    pass
+
+
+@contextmanager
+def limited_time():
+    deadline = time.thread_time() + MAX_SECONDS
+    previous = sys.getprofile()
+    events = count()
+
+    def stop_after_deadline(_frame, event, _argument):
+        if next(events) % 255 == 0 and time.thread_time() > deadline:
+            if event in ("call", "c_call"):
+                raise TooLong
+
+    sys.setprofile(stop_after_deadline)
+    try:
+        yield
+    finally:
+        sys.setprofile(previous)
+
+
+def bits_bound(node) -> int:
+    match node:
+        case ast.Expression(body=body):
+            bits = bits_bound(body)
+        case ast.Constant(value=int() as number):
+            bits = number.bit_length()
+        case ast.Name(id="I" | "E" | "pi"):
+            bits = 2
+        case ast.Call(func=ast.Name(id="Symbol"), args=[ast.Constant()]):
+            bits = 1
+        case ast.Call(
+            func=ast.Call(func=ast.Name(id="Function"), args=[ast.Constant()]),
+            args=arguments,
+            keywords=[],
+        ):
+            bits = max(map(bits_bound, arguments), default=1)
+        case ast.Call(func=ast.Name(id="Float"), args=[ast.Constant(value=str() as text)]):
+            number = Decimal(text)
+            bits = 4 * (len(number.as_tuple().digits) + abs(number.adjusted()))
+        case ast.Call(func=ast.Name(id=name), args=arguments, keywords=[]):
+            if name not in KNOWN_NAMES:
+                raise ValueError(name)
+            bits = sum(map(bits_bound, arguments))
+            if name in ("exp", "factorial", "cosh", "sinh", "tanh"):
+                bits = max(bits, 2) * 2 ** bits
+        case ast.UnaryOp(op=ast.USub() | ast.UAdd(), operand=operand):
+            bits = bits_bound(operand)
+        case ast.BinOp(op=ast.Add() | ast.Sub(), left=left, right=right):
+            bits = max(bits_bound(left), bits_bound(right)) + 1
+        case ast.BinOp(op=ast.Mult() | ast.Div(), left=left, right=right):
+            bits = bits_bound(left) + bits_bound(right)
+        case ast.BinOp(op=ast.Pow(), left=left, right=right):
+            bits = bits_bound(left) * 2 ** bits_bound(right)
+        case _:
+            raise ValueError(type(node).__name__)
+    if bits > MAX_BITS:
+        raise ValueError("too large")
+    return bits
+
+
 def parse_expression(expr_str: str):
-    s = expr_str.strip()
-    s = s.replace("^", "**")
-    s = s.replace("√", "sqrt")
-    s = re.sub(r'\bpi\b', 'pi', s)
+    s = expr_str.strip().replace("√", "sqrt")
+    if len(s) > MAX_LENGTH or not ALLOWED_TEXT.fullmatch(s):
+        return None
 
     try:
-        return parse_expr(s, transformations=TRANSFORMATIONS)
-    except (SympifyError, TypeError, SyntaxError):
+        code = stringify_expr(s.replace("^", "**"), {}, KNOWN_NAMES, TRANSFORMATIONS)
+        bits_bound(ast.parse(code.strip(), mode="eval"))
+        return eval_expr(code, {}, KNOWN_NAMES)
+    except (SympifyError, TypeError, SyntaxError, ValueError, ArithmeticError, TokenError):
         return None
 
 
@@ -240,6 +333,9 @@ def verify_question(q: dict) -> dict:
     options  = q["options"]
     answer   = q["answer"]
 
+    if len(question) > MAX_QUESTION_LENGTH:
+        return {"status": "unverifiable", "reason": "Question trop longue"}
+
     question_type = detect_question_type(question)
     logger.debug(f"Type détecté : {question_type} | Question : {question[:60]}...")
 
@@ -254,7 +350,10 @@ def verify_question(q: dict) -> dict:
         return {"status": "unverifiable", "reason": "Notion non couverte par SymPy"}
 
     try:
-        result = verifiers[question_type](question, options, answer)
+        with limited_time():
+            result = verifiers[question_type](question, options, answer)
+    except TooLong:
+        result = {"status": "unverifiable", "reason": "Calcul SymPy trop long"}
     except Exception as e:
         logger.warning(f"Erreur inattendue dans verify_{question_type} : {type(e).__name__}")
         result = {"status": "unverifiable", "reason": f"Erreur interne : {e}"}
