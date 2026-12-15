@@ -265,8 +265,7 @@ def persist_score_update(
     }
 
 
-def generate_positioning_session(notion_key: str, sso_id: UUID, db: Session) -> dict:
-    notion_data = build_notion_data_with_scores(notion_key, sso_id, db)
+def generate_positioning_session(notion_key: str, notion_data: dict) -> dict:
     notion_nom = notion_data["notion_nom"]
 
     q_basique = generate_mixed_test(
@@ -316,8 +315,7 @@ def generate_positioning_session(notion_key: str, sso_id: UUID, db: Session) -> 
     }
 
 
-def generate_next_question(notion_key: str, sso_id: UUID, db: Session) -> dict:
-    notion_data = build_notion_data_with_scores(notion_key, sso_id, db)
+def generate_next_question(notion_key: str, notion_data: dict) -> dict:
     niveau_eleve = deduire_niveau_eleve(notion_data)
 
     local_ref = copy.deepcopy(REFERENTIEL)

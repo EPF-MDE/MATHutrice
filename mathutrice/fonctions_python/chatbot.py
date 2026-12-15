@@ -1,4 +1,4 @@
-from mathutrice.llm_client import client, MODEL
+from mathutrice.llm_client import stream
 
 system_prompt = """Tu es MATHutrice, une tutrice IA specialisee en mathematiques.
 
@@ -24,17 +24,9 @@ def chat_stream_with_history(history: list[dict], report_failure=lambda e: None)
     full_response = ""
 
     try:
-        stream = client.chat.completions.create(
-            model=MODEL, messages=messages, stream=True
-        )
-
-        for event in stream:
-            if event.choices and len(event.choices) > 0:
-                delta = event.choices[0].delta
-                if delta.content:
-                    chunk = delta.content
-                    full_response += chunk
-                    yield chunk
+        for chunk in stream(messages):
+            full_response += chunk
+            yield chunk
 
     except Exception as e:
         report_failure(e)

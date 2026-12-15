@@ -65,6 +65,7 @@ Every variable the application reads is listed, with comments, in
 | `LLM_BASE_URL` | The OpenAI-compatible **LLM endpoint** every LLM call goes through. **Required.** |
 | `LLM_MODEL` | The model served by that endpoint. **Required.** |
 | `LLM_API_KEY` | The key for that endpoint. **Required.** |
+| `LLM_MAX_PARALLEL_CALLS` | LLM calls the whole application makes at the same moment, 16 when unset. The others wait, first come, first served. |
 | `SESSION_SECRET` | Signing key for the session cookie. **Required.** |
 | `AUTH_MODE` | `entra` (the default, Microsoft Entra ID) or `dev`. |
 | `DEV_LOGIN_KEY` | Optional shared key protecting the `/dev/login` page. Ignored when `AUTH_MODE=entra`. |

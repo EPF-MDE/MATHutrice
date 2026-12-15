@@ -6,9 +6,8 @@ from mathutrice.fonctions_python.base_generator import (
     print_question_header,
     parse_json,
     logger,
-    client,
-    MODEL,
 )
+from mathutrice.llm_client import complete
 
 
 QRO_FORMAT = """
@@ -113,11 +112,7 @@ def is_correct_llm(
 ) -> tuple[bool, str]:
     prompt = build_correction_prompt(question, correct_answer, user_answer)
     try:
-        response = client.chat.completions.create(
-            model=MODEL, messages=[{"role": "user", "content": prompt}]
-        )
-        raw = response.choices[0].message.content
-        data = parse_json(raw)
+        data = parse_json(complete(prompt))
 
         correct = bool(data.get("correct", False))
         feedback = data.get("feedback", "").strip()

@@ -1,3 +1,4 @@
+import math
 import os
 import sys
 from pathlib import Path
@@ -18,6 +19,23 @@ def _require(**values):
 
     if missing:
         sys.exit(f"{', '.join(missing)} missing")
+
+
+def _positive(name, default, number=float):
+    raw = _stripped(name)
+
+    if not raw:
+        return default
+
+    try:
+        value = number(raw)
+    except ValueError:
+        value = 0
+
+    if not 0 < value < math.inf:
+        sys.exit(f"{name} invalid: {raw!r} (expected a positive number)")
+
+    return value
 
 
 DATABASE_URL = os.getenv("DATABASE_URL")
@@ -48,6 +66,8 @@ LLM_BASE_URL = os.getenv("LLM_BASE_URL")
 LLM_API_KEY = os.getenv("LLM_API_KEY")
 LLM_MODEL = os.getenv("LLM_MODEL")
 _require(LLM_BASE_URL=LLM_BASE_URL, LLM_API_KEY=LLM_API_KEY, LLM_MODEL=LLM_MODEL)
+
+LLM_MAX_PARALLEL_CALLS = _positive("LLM_MAX_PARALLEL_CALLS", 16, int)
 
 CLIENT_ID = os.getenv("CLIENT_ID")
 CLIENT_SECRET = os.getenv("CLIENT_SECRET")

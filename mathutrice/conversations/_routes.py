@@ -1,4 +1,5 @@
 import uuid
+from contextlib import aclosing
 from datetime import datetime
 from typing import Optional
 
@@ -16,10 +17,17 @@ from mathutrice import models
 from mathutrice.auth import get_current_user
 from mathutrice.database import Session, get_session
 from mathutrice.fonctions_python.chatbot import chat_stream_with_history
+from mathutrice.llm_client import each_in_a_thread, in_a_thread
 from mathutrice.production_signals import report_caught_exception
 from mathutrice.templating import templates
 
 router = APIRouter()
+
+
+class ClosingStreamingResponse(StreamingResponse):
+    async def __call__(self, scope, receive, send):
+        async with aclosing(self.body_iterator):
+            await super().__call__(scope, receive, send)
 
 
 @router.get("/chat", response_class=HTMLResponse)
@@ -214,6 +222,7 @@ async def chat_stream_endpoint(
     ).all()
 
     history = [{"role": m.role, "content": m.content} for m in all_messages[-10:]]
+    session.close()
 
     full_response = []
 
@@ -240,23 +249,26 @@ async def chat_stream_endpoint(
 
         session.commit()
 
-    def generate():
-        for chunk in chat_stream_with_history(
+    async def generate():
+        answer = chat_stream_with_history(
             history, report_failure=report_caught_exception
-        ):
-            full_response.append(chunk)
-            yield f"data: {chunk}\n\n"
+        )
+
+        async with aclosing(each_in_a_thread(answer)) as chunks:
+            async for chunk in chunks:
+                full_response.append(chunk)
+                yield f"data: {chunk}\n\n"
 
         yield f"data: [CONV_ID:{conversation_id}]\n\n"
         yield "data: [DONE]\n\n"
 
         try:
-            save_answer()
+            await in_a_thread(save_answer)
         except Exception as e:
             report_caught_exception(e)
             raise
 
-    return StreamingResponse(
+    return ClosingStreamingResponse(
         generate(),
         media_type="text/event-stream",
         headers={

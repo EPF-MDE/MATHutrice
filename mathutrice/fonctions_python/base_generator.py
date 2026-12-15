@@ -2,7 +2,7 @@ import re
 import json
 import logging
 
-from mathutrice.llm_client import client, MODEL
+from mathutrice.llm_client import complete
 
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s | %(message)s")
@@ -33,11 +33,7 @@ def call_llm(
 ) -> dict | None:
     for attempt in range(1, MAX_RETRIES + 1):
         try:
-            response = client.chat.completions.create(
-                model=MODEL, messages=[{"role": "user", "content": prompt}]
-            )
-            raw = response.choices[0].message.content
-            question = parse_and_validate(raw)
+            question = parse_and_validate(complete(prompt))
 
             if post_process:
                 question = post_process(question)

@@ -115,11 +115,10 @@ os.environ.update(
     }
 )
 
-from mathutrice import app, models, production_signals  # noqa: E402
+from mathutrice import app, llm_client, models, production_signals  # noqa: E402
 from mathutrice.conversations import cleanup  # noqa: E402
 from mathutrice.fonctions_python import (  # noqa: E402
     base_generator,
-    chatbot,
     session_generator,
     verifier,
 )
@@ -177,9 +176,10 @@ def _llm_replying(reply):
 
 def _llm_streaming(reply):
     llm = mock.Mock()
-    llm.chat.completions.create.return_value = [
+    events = [
         mock.Mock(choices=[mock.Mock(delta=mock.Mock(content=reply))])
     ]
+    llm.chat.completions.create.return_value = (event for event in events)
     return llm
 
 
@@ -271,7 +271,7 @@ class ProductionSignalsLogExport(unittest.TestCase):
     def test_a_correction_that_is_not_json_is_exported_without_its_text(self):
         reply = "Tu as répondu « réponse-élève », ce qui est faux."
 
-        with mock.patch.object(qro_generator, "client", _llm_replying(reply)):
+        with mock.patch.object(llm_client, "client", _llm_replying(reply)):
             qro_generator.evaluate_answer(
                 {"question": "q", "correct_answer": "1"}, "réponse-élève"
             )
@@ -321,7 +321,7 @@ class ProductionSignalsLogExport(unittest.TestCase):
             }
         )
 
-        with mock.patch.object(base_generator, "client", _llm_replying(reply)):
+        with mock.patch.object(llm_client, "client", _llm_replying(reply)):
             base_generator.call_llm("p", "n", qcm_generator.parse_and_validate)
 
         exported = "\n".join(self.exported_bodies())
@@ -425,7 +425,7 @@ class CaughtLLMFailureReport(unittest.TestCase):
         self.refuse_messages_of("assistant")
 
         with mock.patch.object(
-            chatbot, "client", _llm_streaming("réponse-tuteur")
+            llm_client, "client", _llm_streaming("réponse-tuteur")
         ):
             with self.assertRaises(IntegrityError):
                 _ask_the_chat("Combien font 2 + 2 ?")

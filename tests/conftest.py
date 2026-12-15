@@ -1,12 +1,19 @@
 import os
 import sys
 import tempfile
+import threading
+import time
+from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
+import httpx
 import pytest
+import uvicorn
 from fastapi.testclient import TestClient
 from sqlmodel import Session, create_engine, text
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 TEST_SETTINGS = {
     "PYTHON_DOTENV_DISABLED": "1",
@@ -94,7 +101,54 @@ def llm(app, monkeypatch):
         received.append(messages)
         part = SimpleNamespace(content="réponse")
         answer = SimpleNamespace(choices=[SimpleNamespace(delta=part, message=part)])
-        return [answer] if stream else answer
+        return (part for part in [answer]) if stream else answer
 
     monkeypatch.setattr(client.chat.completions, "create", create)
     return received
+
+
+@pytest.fixture
+def seeded(db):
+    from mathutrice.seed import seed_missing
+
+    seed_missing(db.get_bind(), demo_accounts=False)
+
+
+@pytest.fixture
+def llm_stub(app, monkeypatch):
+    from llm_stub import LLMStub
+    from mathutrice.llm_client import client
+
+    with LLMStub() as stub:
+        monkeypatch.setattr(client, "base_url", stub.url)
+        yield stub
+
+
+@pytest.fixture
+def sign_in(app, seeded, llm_stub, monkeypatch):
+    from mathutrice import settings
+
+    monkeypatch.setattr(settings, "DEV_LOGIN_KEY", None)
+    config = uvicorn.Config(
+        app.app, port=0, lifespan="off", log_config=None, timeout_graceful_shutdown=2
+    )
+    server = uvicorn.Server(config)
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    while not server.started:
+        time.sleep(0.01)
+    port = server.servers[0].sockets[0].getsockname()[1]
+    browsers = []
+
+    def signed_in(email):
+        browser = httpx.Client(base_url=f"http://127.0.0.1:{port}", timeout=30)
+        browser.post("/dev/login", data={"email": email})
+        browsers.append(browser)
+        return browser
+
+    yield signed_in
+    llm_stub.released.set()
+    for browser in browsers:
+        browser.close()
+    server.should_exit = True
+    thread.join()

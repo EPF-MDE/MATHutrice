@@ -26,6 +26,11 @@ That default is the vendor's, not a decision taken here. No number in this
 repository expresses what the application considers an acceptable wait, because
 no such number has been written down.
 
+At most `LLM_MAX_PARALLEL_CALLS` calls run at once in the whole application; the
+others wait in order of arrival. Every route runs its LLM work in a thread,
+through `in_a_thread` or `each_in_a_thread`, and closes its database session
+first: the event loop and the database connections stay free for other users.
+
 ## The call sites
 
 There are **six**, and each handles its errors differently.

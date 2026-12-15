@@ -33,7 +33,7 @@ from mathutrice.fonctions_python.type_questions.qro_generator import (
 from mathutrice.lacune_evaluation.LLM_as_Evaluator import (
     diagnostiquer_depuis_competence,
 )
-from mathutrice.llm_client import MODEL, client
+from mathutrice.llm_client import complete, in_a_thread
 from mathutrice.production_signals import report_caught_exception
 from mathutrice.referentiel import REFERENTIEL
 from mathutrice.templating import templates
@@ -315,7 +315,11 @@ async def positioning_endpoint(
         )
 
     try:
-        result = generate_positioning_session(data.notion_key, sso_id, session)
+        notion_data = build_notion_data_with_scores(data.notion_key, sso_id, session)
+        session.close()
+        result = await in_a_thread(
+            generate_positioning_session, data.notion_key, notion_data
+        )
         return {"ok": True, **result}
 
     except ValueError as e:
@@ -347,7 +351,11 @@ async def next_question_endpoint(
         )
 
     try:
-        result = generate_next_question(data.notion_key, sso_id, session)
+        notion_data = build_notion_data_with_scores(data.notion_key, sso_id, session)
+        session.close()
+        result = await in_a_thread(
+            generate_next_question, data.notion_key, notion_data
+        )
         return {"ok": True, **result}
 
     except ValueError as e:
@@ -641,7 +649,9 @@ async def evaluate_qro_endpoint(
             "correct_answer": data.correct_answer,
         }
 
-        correct, feedback = evaluate_answer(q, data.user_answer)
+        correct, feedback = await in_a_thread(
+            evaluate_answer, q, data.user_answer
+        )
 
         return {
             "ok": True,
@@ -691,12 +701,7 @@ async def feedback_endpoint(
             "Ne donne JAMAIS la bonne reponse. Utilise le tu. Sois concis. Pas de JSON ni balises.\n"
         )
 
-        response = client.chat.completions.create(
-            model=MODEL,
-            messages=[{"role": "user", "content": prompt}],
-        )
-
-        feedback = response.choices[0].message.content.strip()
+        feedback = (await in_a_thread(complete, prompt)).strip()
 
         cross_module_reco = None
 
@@ -728,7 +733,10 @@ async def feedback_endpoint(
                         content={"ok": False, "error": "Notion source inconnue"},
                     )
 
-                result_diag = diagnostiquer_depuis_competence(
+                session.close()
+
+                result_diag = await in_a_thread(
+                    diagnostiquer_depuis_competence,
                     notion=data.notion_nom,
                     niveau=data.competence.get("niveau", "basique"),
                     enonce=data.question,
@@ -898,10 +906,12 @@ async def next_targeted_endpoint(
                 content={"ok": False, "error": "Compétence inconnue"},
             )
 
+        session.close()
+
         qtype = random.choice(["qcm", "qro"])
 
         if qtype == "qcm":
-            questions = generate_qcm_test(notion_nom, [comp])
+            questions = await in_a_thread(generate_qcm_test, notion_nom, [comp])
 
             if not questions:
                 return JSONResponse(
@@ -913,7 +923,7 @@ async def next_targeted_endpoint(
             question["type"] = "qcm"
 
         else:
-            questions = generate_qro_test(notion_nom, [comp])
+            questions = await in_a_thread(generate_qro_test, notion_nom, [comp])
 
             if not questions:
                 return JSONResponse(
@@ -1052,8 +1062,10 @@ async def evaluation_endpoint(
 
         notion_data = build_notion_data_with_scores(data.notion_key, sso_id, session)
         notion_nom = notion_data["notion_nom"]
+        session.close()
 
-        q_bas = generate_mixed_test(
+        q_bas = await in_a_thread(
+            generate_mixed_test,
             notion=data.notion_key,
             niveau="basique",
             n_qcm=split(n_bas)[0],
@@ -1062,7 +1074,8 @@ async def evaluation_endpoint(
             notion_data_override=notion_data,
         )
 
-        q_sol = generate_mixed_test(
+        q_sol = await in_a_thread(
+            generate_mixed_test,
             notion=data.notion_key,
             niveau="solide",
             n_qcm=split(n_sol)[0],
@@ -1071,7 +1084,8 @@ async def evaluation_endpoint(
             notion_data_override=notion_data,
         )
 
-        q_exp = generate_mixed_test(
+        q_exp = await in_a_thread(
+            generate_mixed_test,
             notion=data.notion_key,
             niveau="expert",
             n_qcm=split(n_exp)[0],
