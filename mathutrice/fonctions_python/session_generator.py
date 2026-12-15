@@ -265,6 +265,16 @@ def persist_score_update(
     }
 
 
+def without_duplicates(questions: list[dict]) -> list[dict]:
+    unique_questions = {}
+    for question in questions:
+        one = question.get("competence_cible")
+        competences = [one] if one else question.get("competences_cibles", [])
+        codes = frozenset(competence["code"] for competence in competences)
+        unique_questions.setdefault((question["type"], codes), question)
+    return list(unique_questions.values())
+
+
 def generate_positioning_session(notion_key: str, notion_data: dict) -> dict:
     notion_nom = notion_data["notion_nom"]
 
@@ -293,17 +303,7 @@ def generate_positioning_session(notion_key: str, notion_data: dict) -> dict:
         notion_data_override=notion_data,
     )
 
-    questions = q_basique + q_solide + q_expert
-
-    seen = set()
-    unique_questions = []
-    for q in questions:
-        comp_code = (q.get("competence_cible") or {}).get("code", "")
-        key = comp_code + q.get("type", "")
-        if key not in seen:
-            seen.add(key)
-            unique_questions.append(q)
-    questions = unique_questions
+    questions = without_duplicates(q_basique + q_solide + q_expert)
     random.shuffle(questions)
 
     return {

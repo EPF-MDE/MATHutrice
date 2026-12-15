@@ -22,6 +22,7 @@ from mathutrice.fonctions_python.session_generator import (
     init_progressions_for_user,
     is_first_session,
     persist_score_update,
+    without_duplicates,
 )
 from mathutrice.fonctions_python.type_questions.qcm_generator import (
     generate_qcm_test,
@@ -1103,20 +1104,7 @@ async def evaluation_endpoint(
             notion_data_override=notion_data,
         )
 
-        questions = q_bas + q_sol + q_exp
-
-        seen = set()
-        unique_questions = []
-
-        for q in questions:
-            comp_code = (q.get("competence_cible") or {}).get("code", "")
-            key = comp_code + q.get("type", "")
-
-            if key not in seen:
-                seen.add(key)
-                unique_questions.append(q)
-
-        questions = unique_questions
+        questions = without_duplicates(q_bas + q_sol + q_exp)
 
         if not questions:
             return no_question_could_be_prepared()
