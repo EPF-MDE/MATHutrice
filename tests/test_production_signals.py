@@ -359,7 +359,7 @@ class CaughtLLMFailureReport(unittest.TestCase):
 
     def start_signals(self, settings):
         """Starts production signals as the lifespan does, with these settings."""
-        with mock.patch.dict(os.environ, settings):
+        with mock.patch.multiple(app.settings, **settings):
             client, provider = app.start_production_signals()
         if provider:
             self.addCleanup(provider.shutdown)

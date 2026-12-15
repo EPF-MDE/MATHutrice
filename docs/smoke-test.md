@@ -34,7 +34,7 @@ Expected, on a fresh database: a `WARNING: AUTH_MODE=dev` line, a
 `Base initialisée : ... lignes insérées.` line, then `Application startup
 complete`. The seeding line only appears when there was something to insert.
 
-The application must refuse to start when a required setting is missing: with `LLM_API_KEY` emptied, startup fails with `ValueError: LLM_API_KEY missing`.
+The application must refuse to start when a required setting is missing: with `LLM_API_KEY` emptied, startup prints `LLM_API_KEY missing` and exits with code 1.
 
 ## 3. Check in the browser
 

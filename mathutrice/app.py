@@ -14,14 +14,39 @@ from typing import List as TList, Optional
 from urllib.parse import unquote
 from contextlib import asynccontextmanager
 from sqlmodel import SQLModel, select, delete, func
-from dotenv import load_dotenv
 from mathutrice.database import engine, get_session, Session
 from mathutrice.database import Session as DBSession
 from apscheduler.schedulers.background import BackgroundScheduler
 from decimal import Decimal
-from mathutrice import models
+from mathutrice import models, settings
 from mathutrice.referentiel import REFERENTIEL
 from mathutrice.seed import seed_missing
+from mathutrice.llm_client import client, MODEL
+from mathutrice.fonctions_python.chatbot import (
+    chat,
+    chat_stream_with_history,
+    reset_conversation,
+)
+from mathutrice.fonctions_python.main import generate_mixed_test
+from mathutrice.fonctions_python.session_generator import (
+    build_notion_data_with_scores,
+    generate_next_question,
+    generate_positioning_session,
+    get_competence_map_by_codes,
+    init_progressions_for_user,
+    is_first_session,
+    persist_score_update,
+)
+from mathutrice.fonctions_python.type_questions.qcm_generator import (
+    generate_qcm_test,
+)
+from mathutrice.fonctions_python.type_questions.qro_generator import (
+    evaluate_answer,
+    generate_qro_test,
+)
+from mathutrice.lacune_evaluation.LLM_as_Evaluator import (
+    diagnostiquer_depuis_competence,
+)
 import msal
 import posthog
 from posthog import Posthog
@@ -44,9 +69,6 @@ import hmac
 import random
 import traceback
 from datetime import datetime, timedelta
-
-
-load_dotenv()
 
 
 # ------------------------------------------------------------------
@@ -178,19 +200,13 @@ def start_production_signals():
     Returns the PostHog client and the log provider, or (None, None) when
     POSTHOG_PROJECT_TOKEN is unset.
     """
-    token = (os.getenv("POSTHOG_PROJECT_TOKEN") or "").strip()
+    token = settings.POSTHOG_PROJECT_TOKEN
 
     if not token:
         return None, None
 
-    host = (os.getenv("POSTHOG_HOST") or "").strip().rstrip("/")
-    environment = (os.getenv("POSTHOG_ENVIRONMENT") or "").strip()
-
-    if not host:
-        raise ValueError("POSTHOG_HOST missing")
-
-    if not environment:
-        raise ValueError("POSTHOG_ENVIRONMENT missing")
+    host = settings.POSTHOG_HOST
+    environment = settings.POSTHOG_ENVIRONMENT
 
     client = Posthog(
         token,
@@ -251,7 +267,7 @@ async def lifespan(app: FastAPI):
     posthog_client, log_provider = start_production_signals()
 
     create_db_and_tables()
-    seed_missing(engine, demo_accounts=AUTH_MODE == "dev")
+    seed_missing(engine, demo_accounts=settings.AUTH_MODE == "dev")
 
     scheduler = BackgroundScheduler()
     scheduler.add_job(cleanup_old_conversations, "interval", hours=1)
@@ -282,58 +298,15 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-SESSION_SECRET = os.getenv("SESSION_SECRET")
-
-if not SESSION_SECRET:
-    raise ValueError("SESSION_SECRET missing")
-
-AUTH_MODE = (os.getenv("AUTH_MODE") or "entra").strip().lower()
-
-if AUTH_MODE not in ("entra", "dev"):
-    raise ValueError(
-        f"AUTH_MODE invalid: {os.getenv('AUTH_MODE')!r} (expected 'entra' or 'dev')"
-    )
-
-DEV_LOGIN_KEY = (os.getenv("DEV_LOGIN_KEY") or "").strip() or None
-
-if AUTH_MODE == "dev":
-    key_status = "défini" if DEV_LOGIN_KEY else "non défini"
+if settings.AUTH_MODE == "dev":
+    key_status = "défini" if settings.DEV_LOGIN_KEY else "non défini"
     print(
         "WARNING: AUTH_MODE=dev, connexion de développement active "
         "(aucune authentification, ne jamais utiliser en production), "
         f"DEV_LOGIN_KEY {key_status}"
     )
-elif DEV_LOGIN_KEY:
+elif settings.DEV_LOGIN_KEY:
     print("WARNING: DEV_LOGIN_KEY défini mais ignoré (AUTH_MODE=entra)")
-
-# Refuse de démarrer sans LLM_BASE_URL, LLM_API_KEY et LLM_MODEL.
-# Tout ce qui suit importe le client LLM, d'où la place de ces imports.
-from mathutrice.llm_client import client, MODEL  # noqa: E402
-from mathutrice.fonctions_python.chatbot import (  # noqa: E402
-    chat,
-    chat_stream_with_history,
-    reset_conversation,
-)
-from mathutrice.fonctions_python.main import generate_mixed_test  # noqa: E402
-from mathutrice.fonctions_python.session_generator import (  # noqa: E402
-    build_notion_data_with_scores,
-    generate_next_question,
-    generate_positioning_session,
-    get_competence_map_by_codes,
-    init_progressions_for_user,
-    is_first_session,
-    persist_score_update,
-)
-from mathutrice.fonctions_python.type_questions.qcm_generator import (  # noqa: E402
-    generate_qcm_test,
-)
-from mathutrice.fonctions_python.type_questions.qro_generator import (  # noqa: E402
-    evaluate_answer,
-    generate_qro_test,
-)
-from mathutrice.lacune_evaluation.LLM_as_Evaluator import (  # noqa: E402
-    diagnostiquer_depuis_competence,
-)
 
 
 # Added before SessionMiddleware, so it runs inside it and reads the session.
@@ -359,8 +332,8 @@ SESSION_IDLE_SECONDS = 6 * 3600
 
 app.add_middleware(
         SessionMiddleware,
-        secret_key=SESSION_SECRET,
-        https_only=AUTH_MODE != "dev",
+        secret_key=settings.SESSION_SECRET,
+        https_only=settings.AUTH_MODE != "dev",
         same_site="lax",
         max_age=SESSION_IDLE_SECONDS,
 )
@@ -380,8 +353,8 @@ app.mount(
 )
 
 templates = Jinja2Templates(directory=os.path.join(BASE_DIR, "templates"))
-templates.env.globals["auth_mode"] = AUTH_MODE
-templates.env.globals["dev_login_key_set"] = bool(DEV_LOGIN_KEY)
+templates.env.globals["auth_mode"] = settings.AUTH_MODE
+templates.env.globals["dev_login_key_set"] = bool(settings.DEV_LOGIN_KEY)
 
 UPLOAD_DIR = os.path.join(BASE_DIR, "rag_documents")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
@@ -392,32 +365,8 @@ os.makedirs(UPLOAD_DIR, exist_ok=True)
 # ------------------------------------------------------------------
 
 
-CLIENT_ID = os.getenv("CLIENT_ID")
-CLIENT_SECRET = os.getenv("CLIENT_SECRET")
-TENANT_ID = os.getenv("TENANT_ID")
-
-if AUTH_MODE == "entra":
-    if not CLIENT_ID:
-        raise ValueError("CLIENT_ID missing")
-
-    if not CLIENT_SECRET:
-        raise ValueError("CLIENT_SECRET missing")
-
-    if not TENANT_ID:
-        raise ValueError("TENANT_ID missing")
-
-REDIRECT_URL = os.getenv("REDIRECT_URL")
-POST_LOGOUT_REDIRECT_URL = os.getenv("POST_LOGOUT_REDIRECT_URL")
-
-if AUTH_MODE == "entra":
-    if not REDIRECT_URL:
-        raise ValueError("REDIRECT_URL missing")
-
-    if not POST_LOGOUT_REDIRECT_URL:
-        raise ValueError("POST_LOGOUT_REDIRECT_URL missing")
-
 SCOPE = ["User.Read"]
-AUTHORITY = f"https://login.microsoftonline.com/{TENANT_ID}"
+AUTHORITY = f"https://login.microsoftonline.com/{settings.TENANT_ID}"
 
 
 # ------------------------------------------------------------------
@@ -427,9 +376,9 @@ AUTHORITY = f"https://login.microsoftonline.com/{TENANT_ID}"
 
 def get_msal_app():
     return msal.ConfidentialClientApplication(
-        CLIENT_ID,
+        settings.CLIENT_ID,
         authority=AUTHORITY,
-        client_credential=CLIENT_SECRET,
+        client_credential=settings.CLIENT_SECRET,
     )
 
 
@@ -513,7 +462,7 @@ def sign_in(
 
 @app.get("/test_login")
 async def login(request: Request):
-    if AUTH_MODE == "dev":
+    if settings.AUTH_MODE == "dev":
         return RedirectResponse("/dev/login")
 
     msal_app = get_msal_app()
@@ -527,7 +476,7 @@ async def login(request: Request):
 
     auth_url = msal_app.get_authorization_request_url(
         scopes=SCOPE,
-        redirect_uri=REDIRECT_URL,
+        redirect_uri=settings.REDIRECT_URL,
         state=state,
     )
 
@@ -567,7 +516,7 @@ async def dev_login_page(
             "users_by_role": users_by_role,
             "roles": list(DEV_ROLES.values()),
             "current_user": get_current_user(request),
-            "key_required": bool(DEV_LOGIN_KEY),
+            "key_required": bool(settings.DEV_LOGIN_KEY),
         },
     )
 
@@ -580,8 +529,8 @@ async def dev_login(
     key: Optional[str] = Form(None),
     session: Session = Depends(get_session),
 ):
-    if DEV_LOGIN_KEY and not hmac.compare_digest(
-        (key or "").encode(), DEV_LOGIN_KEY.encode()
+    if settings.DEV_LOGIN_KEY and not hmac.compare_digest(
+        (key or "").encode(), settings.DEV_LOGIN_KEY.encode()
     ):
         return HTMLResponse(
             "<h2>🔒 Clé invalide</h2><p>Clé de connexion requise.</p>",
@@ -623,7 +572,7 @@ async def dev_login(
     return RedirectResponse(redirect_path, status_code=303)
 
 
-if AUTH_MODE == "dev":
+if settings.AUTH_MODE == "dev":
     app.get("/dev/login", response_class=HTMLResponse)(dev_login_page)
     app.post("/dev/login")(dev_login)
 
@@ -664,7 +613,7 @@ async def auth_callback(
     result = msal_app.acquire_token_by_authorization_code(
         code,
         scopes=SCOPE,
-        redirect_uri=REDIRECT_URL,
+        redirect_uri=settings.REDIRECT_URL,
     )
 
     if "error" in result:
@@ -695,7 +644,7 @@ async def auth_callback(
     return RedirectResponse(redirect_path, status_code=302)
 
 
-if AUTH_MODE == "entra":
+if settings.AUTH_MODE == "entra":
     app.get("/auth")(auth_callback)
 
 
@@ -708,14 +657,14 @@ if AUTH_MODE == "entra":
 async def logout(request: Request):
     request.session.clear()
 
-    if AUTH_MODE == "dev":
+    if settings.AUTH_MODE == "dev":
         return RedirectResponse("/")
 
     logout_url = (
         f"https://login.microsoftonline.com/"
-        f"{TENANT_ID}/oauth2/v2.0/logout"
+        f"{settings.TENANT_ID}/oauth2/v2.0/logout"
         f"?post_logout_redirect_uri="
-        f"{POST_LOGOUT_REDIRECT_URL}"
+        f"{settings.POST_LOGOUT_REDIRECT_URL}"
     )
 
     return RedirectResponse(logout_url)

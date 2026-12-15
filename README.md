@@ -146,6 +146,7 @@ user's name, or one derived from the address. Add `-d 'key=…'` when
 ```
 mathutrice/            the application package
   app.py               FastAPI routes
+  settings/            reads and checks every environment variable, once
   models.py            the SQLModel tables
   database.py          the engine and session
   referentiel.py       the notions and competences reference data

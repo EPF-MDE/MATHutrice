@@ -8,25 +8,13 @@ uniquement des settings, sans valeur par défaut dans le code :
   - LLM_MODEL    : modèle servi par ce endpoint
 """
 
-import os
-
-from dotenv import load_dotenv
 from openai import OpenAI
 
-load_dotenv()
+from mathutrice import settings
 
-_missing = [
-    name
-    for name in ("LLM_BASE_URL", "LLM_API_KEY", "LLM_MODEL")
-    if not os.getenv(name)
-]
-
-if _missing:
-    raise ValueError(f"{', '.join(_missing)} missing")
-
-MODEL = os.environ["LLM_MODEL"]
+MODEL = settings.LLM_MODEL
 
 client = OpenAI(
-    base_url=os.environ["LLM_BASE_URL"],
-    api_key=os.environ["LLM_API_KEY"],
+    base_url=settings.LLM_BASE_URL,
+    api_key=settings.LLM_API_KEY,
 )
