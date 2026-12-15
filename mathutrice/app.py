@@ -433,8 +433,17 @@ def get_current_user(request: Request):
 # ------------------------------------------------------------------
 
 
+ALLOWED_EMAIL_DOMAINS = {"epf.fr", "epfedu.fr"}
+
+
 def is_allowed_email(email: Optional[str]) -> bool:
-    return bool(email) and email.endswith(("@epfedu.fr", "@epf.fr"))
+    """An address is allowed when its domain, the part after its last @, is
+    one of EPF's whatever its case, and something comes before that @. Only
+    the comparison ignores case: the address is stored as given."""
+    local_part, at, domain = (email or "").rpartition("@")
+    return bool(at and local_part) and "@" not in local_part and (
+        domain.lower() in ALLOWED_EMAIL_DOMAINS
+    )
 
 
 def sign_in(

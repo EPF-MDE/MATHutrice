@@ -46,7 +46,7 @@ the notions and competences of `referentiel.py`. With `AUTH_MODE=dev`, as in
 
 Only rows that are missing get inserted, so nothing is written when the data is
 already there and restarting is safe. Only `@epf.fr` and `@epfedu.fr` addresses
-may sign in.
+may sign in, whatever the case of the domain (`Alice@EPF.FR` may).
 
 To check that a fresh clone actually works, follow
 [`docs/smoke-test.md`](docs/smoke-test.md).
@@ -170,10 +170,13 @@ python scripts/check_cycles.py
 
 ```sh
 python -m unittest discover tests
+python -m pytest
 ```
 
-They need no `.env`, no key and no network. They run with the two checks above
-on every push and every pull request, in `.github/workflows/architecture.yml`.
+They need no `.env`, no key and no network. New tests are written with pytest,
+which runs the older `unittest` ones too. The `unittest` ones run with the two
+checks above on every push and every pull request, in
+`.github/workflows/architecture.yml`.
 
 ## Licence
 
