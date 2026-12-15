@@ -145,6 +145,10 @@ with code 1.
 - **Sign-in on staging**: the dev sign-in does not exercise Entra. To try a
   change to the Entra sign-in, switch staging to `AUTH_MODE=entra` for that
   time, with the five Entra variables and staging's own redirect URLs.
+- **One host name**: a sign-in through Entra must end in the browser session
+  that started it, or `/auth` answers 400. The session cookie belongs to one
+  host, so users must open the application on the host of `REDIRECT_URL`:
+  redirect any other name to it.
 - **Data**: staging and production share no database. Never copy production's
   to staging: whoever holds staging's `DEV_LOGIN_KEY` can sign in as anyone.
 - **What must persist**: the database and the uploaded PDFs live outside the

@@ -2,6 +2,7 @@ import hmac
 import json
 import uuid
 from datetime import datetime
+from html import escape
 from typing import Optional
 from urllib.parse import unquote
 
@@ -99,9 +100,6 @@ async def login(request: Request):
 
     state = str(uuid.uuid4())
     request.session["oauth_state"] = state
-
-    print("STATE CREATED =", state)
-    print("SESSION AFTER LOGIN =", dict(request.session))
 
     auth_url = msal_app.get_authorization_request_url(
         scopes=SCOPE,
@@ -201,6 +199,14 @@ if settings.AUTH_MODE == "dev":
     router.post("/dev/login")(dev_login)
 
 
+def take_oauth_state(request: Request, received: Optional[str]) -> bool:
+    expected = request.session.pop("oauth_state", None)
+
+    return bool(expected and received) and hmac.compare_digest(
+        received.encode(), expected.encode()
+    )
+
+
 async def auth_callback(
     request: Request,
     code: str = None,
@@ -208,9 +214,18 @@ async def auth_callback(
     error: str = None,
     session: Session = Depends(get_session),
 ):
+    if not take_oauth_state(request, state):
+        return HTMLResponse(
+            """
+            <h2>❌ Connexion expirée ou invalide</h2>
+            <p><a href="/test_login">Recommencer la connexion</a></p>
+            """,
+            status_code=400,
+        )
+
     if error:
         return HTMLResponse(
-            f"<h2>❌ Erreur Azure</h2><pre>{error}</pre>",
+            f"<h2>❌ Erreur Azure</h2><pre>{escape(error)}</pre>",
             status_code=400,
         )
 
@@ -226,7 +241,7 @@ async def auth_callback(
         return HTMLResponse(
             f"""
             <h2>❌ Erreur token</h2>
-            <pre>{json.dumps(result, indent=2)}</pre>
+            <pre>{escape(json.dumps(result, indent=2))}</pre>
             """,
             status_code=400,
         )
