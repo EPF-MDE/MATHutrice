@@ -136,8 +136,10 @@ os.environ.update(
 )
 
 from mathutrice import app, production_signals  # noqa: E402
+from mathutrice.conversations import cleanup  # noqa: E402
 from mathutrice.fonctions_python import (  # noqa: E402
     base_generator,
+    chatbot,
     session_generator,
     verifier,
 )
@@ -197,6 +199,15 @@ def _llm_replying(reply):
     llm = mock.Mock()
     llm.chat.completions.create.return_value.choices = [
         mock.Mock(message=mock.Mock(content=reply))
+    ]
+    return llm
+
+
+def _llm_streaming(reply):
+    """An LLM client that streams this text, in one chunk."""
+    llm = mock.Mock()
+    llm.chat.completions.create.return_value = [
+        mock.Mock(choices=[mock.Mock(delta=mock.Mock(content=reply))])
     ]
     return llm
 
@@ -451,7 +462,7 @@ class CaughtLLMFailureReport(unittest.TestCase):
         self.refuse_messages_of("assistant")
 
         with mock.patch.object(
-            app, "chat_stream_with_history", return_value=iter(["réponse-tuteur"])
+            chatbot, "client", _llm_streaming("réponse-tuteur")
         ):
             with self.assertRaises(IntegrityError):
                 _ask_the_chat("Combien font 2 + 2 ?")
@@ -472,9 +483,9 @@ class CaughtLLMFailureReport(unittest.TestCase):
                 production_signals.report_caught_exception(e)
 
         with mock.patch.object(
-            app, "delete_old_conversations", side_effect=fail_and_report
+            cleanup, "delete_old_conversations", side_effect=fail_and_report
         ):
-            app.cleanup_old_conversations()
+            cleanup.cleanup_old_conversations()
         client.shutdown()
 
         self.assertEqual(_exceptions(), [("mathutrice-cleanup", "RuntimeError")])

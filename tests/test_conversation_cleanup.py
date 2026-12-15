@@ -18,6 +18,13 @@ def ago(hours):
 
 
 @pytest.fixture
+def cleanup(app):
+    from mathutrice.conversations import cleanup as module
+
+    return module
+
+
+@pytest.fixture
 def conversation(app):
     """Stores a conversation started, and spoken in, at the given times."""
     models = app.models
@@ -76,29 +83,31 @@ def left(app, conversation_id):
 
 
 def test_a_conversation_started_25_hours_ago_and_used_1_hour_ago_survives(
-    app, conversation
+    cleanup, app, conversation
 ):
     in_use = conversation(ago(25), [ago(25), ago(1)])
 
-    app.delete_old_conversations(now=NOW)
+    cleanup.delete_old_conversations(now=NOW)
 
     assert left(app, in_use) == (True, 2)
 
 
 def test_a_conversation_silent_for_more_than_24_hours_is_deleted_with_its_messages(
-    app, conversation
+    cleanup, app, conversation
 ):
     silent = conversation(ago(30), [ago(30), ago(25)])
 
-    app.delete_old_conversations(now=NOW)
+    cleanup.delete_old_conversations(now=NOW)
 
     assert left(app, silent) == (False, 0)
 
 
-def test_a_conversation_without_a_message_counts_from_its_start(app, conversation):
+def test_a_conversation_without_a_message_counts_from_its_start(
+    cleanup, app, conversation
+):
     old, recent = conversation(ago(25)), conversation(ago(23))
 
-    app.delete_old_conversations(now=NOW)
+    cleanup.delete_old_conversations(now=NOW)
 
     assert left(app, old) == (False, 0)
     assert left(app, recent) == (True, 0)

@@ -145,9 +145,11 @@ user's name, or one derived from the address. Add `-d 'key=…'` when
 
 ```
 mathutrice/            the application package
-  app.py               FastAPI routes
+  app.py               the FastAPI app, its middleware and the pages
   auth/                the sign-in routes, and who is signed in
   sessions/            the Student session routes: exercises, scores, history
+  conversations/       the chat, its conversations, and their cleanup after 24 hours
+  uploads/             the PDFs teachers upload
   settings/            reads and checks every environment variable, once
   models.py            the SQLModel tables
   database.py          the engine and session
