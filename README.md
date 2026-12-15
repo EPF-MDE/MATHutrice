@@ -178,17 +178,17 @@ tach check
 python scripts/check_cycles.py
 ```
 
-## Tests
+## Tests and lint
 
 ```sh
-python -m unittest discover tests
 python -m pytest
+ruff check
 ```
 
-They need no `.env`, no key and no network. New tests are written with pytest,
-which runs the older `unittest` ones too. The `unittest` ones run with the two
-checks above on every push and every pull request, in
-`.github/workflows/architecture.yml`.
+The tests need no `.env`, no key and no network. New tests are written with
+pytest, which runs the older `unittest` ones too. ruff's rules are in
+`pyproject.toml`. Both commands run with the two checks above on every push and
+every pull request, in `.github/workflows/architecture.yml`.
 
 ## Licence
 
