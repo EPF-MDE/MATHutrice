@@ -15,11 +15,7 @@ from sqlmodel import select
 from mathutrice import models
 from mathutrice.auth import get_current_user
 from mathutrice.database import Session, get_session
-from mathutrice.fonctions_python.chatbot import (
-    chat,
-    chat_stream_with_history,
-    reset_conversation,
-)
+from mathutrice.fonctions_python.chatbot import chat_stream_with_history
 from mathutrice.production_signals import report_caught_exception
 from mathutrice.templating import templates
 
@@ -244,33 +240,3 @@ async def chat_stream_endpoint(
             "X-Accel-Buffering": "no",
         },
     )
-
-
-@router.post("/chat/reset")
-async def chat_reset_endpoint():
-    reset_conversation()
-
-    return {
-        "ok": True,
-        "message": "Conversation reinitialisee",
-    }
-
-
-@router.post("/chat/complete")
-async def chat_complete_endpoint(data: ChatRequest):
-    try:
-        response = chat(data.message)
-
-        return {
-            "ok": True,
-            "response": response,
-        }
-
-    except Exception as e:
-        return JSONResponse(
-            status_code=500,
-            content={
-                "ok": False,
-                "error": str(e),
-            },
-        )

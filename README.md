@@ -76,6 +76,9 @@ call answers 402: enable API pay-as-you-go, and set a spending limit on the key
 to cap the cost. Any other OpenAI-compatible endpoint works by changing the
 three `LLM_*` variables.
 
+Every route that calls the LLM endpoint needs a signed-in user, and answers 401
+otherwise.
+
 A session ends after 6 hours without a request, a limit set by EPF's IT manager
 so that a browser left open cannot be used by someone else. It is
 `SESSION_IDLE_SECONDS` in `mathutrice/app.py`, not a variable.

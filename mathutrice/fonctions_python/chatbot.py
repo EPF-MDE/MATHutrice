@@ -41,25 +41,3 @@ def chat_stream_with_history(history: list[dict], report_failure=lambda e: None)
         yield f"Erreur: {str(e)}"
 
     return full_response
-
-
-messages_history = [{"role": "system", "content": system_prompt}]
-
-
-def chat(user_input: str) -> str:
-    messages_history.append({"role": "user", "content": user_input})
-    try:
-        response = client.chat.completions.create(
-            model=MODEL, messages=messages_history
-        )
-        reply = response.choices[0].message.content
-        messages_history.append({"role": "assistant", "content": reply})
-        return reply
-    except Exception as e:
-        messages_history.pop()
-        return f"Erreur: {str(e)}"
-
-
-def reset_conversation():
-    global messages_history
-    messages_history = [{"role": "system", "content": system_prompt}]
