@@ -74,6 +74,8 @@ Every variable the application reads is listed, with comments, in
 | `CLIENT_ID`, `CLIENT_SECRET`, `TENANT_ID` | The Entra application. Needed when `AUTH_MODE=entra`. |
 | `REDIRECT_URL` | Where Entra sends the user back after sign-in — this host's `/auth`. |
 | `POST_LOGOUT_REDIRECT_URL` | Where Entra sends the user after sign-out — this host's `/test_login`. |
+| `RAG` | `on` or `off` (the default): see [Course passages in the questions (RAG)](#course-passages-in-the-questions-rag). |
+| `RAG_MODEL_DIR` | Folder of the embedding model. Needed when `RAG=on`, and by the command that builds the index. |
 | `POSTHOG_PROJECT_TOKEN`, `POSTHOG_HOST`, `POSTHOG_ENVIRONMENT` | Optional: send errors and logs to PostHog. Off without the token; with it, the other two are required. |
 
 The LLM defaults in `.env.example` use the Mistral API: get a key at
@@ -121,8 +123,8 @@ own container, the image the `Dockerfile` builds from one commit.
 
 Promotion is by hand, in this order:
 
-1. CI is green on the commit: the `architecture`, `tests`, `lint` and
-   `comments` jobs. None of them builds the image.
+1. CI is green on the commit: the `architecture`, `tests`, `tests-postgresql`,
+   `lint` and `comments` jobs. None of them builds the image.
 2. The image is built from that commit, deployed to staging, and checked there.
 3. The same image is deployed to production. A commit that did not run on
    staging does not go to production.
@@ -170,6 +172,72 @@ with code 1.
 - **One worker, one instance**: the hourly cleanup of old conversations runs
   inside the web process, so each environment runs a single container with a
   single worker. The image's `CMD` starts one: do not add `--workers`.
+
+## Course passages in the questions (RAG)
+
+Off by default. With `RAG=on`, each generated question is asked with at most two
+passages of the courses in `docs/ft-math-courses/`, taken from its own notion.
+Those passages are sent to the LLM endpoint inside the prompt. The index itself
+is built on the machine: no PDF is sent anywhere for it. PDFs uploaded by
+teachers are never used, and the command refuses `UPLOAD_DIR`.
+
+It needs PostgreSQL with [pgvector](https://github.com/pgvector/pgvector):
+
+1. Install the libraries with `uv sync --extra rag`, or build the image with
+   `docker build --target rag -t mathutrice-rag .`.
+2. Create the extension once in the database, as an administrator, if the
+   application's account may not: `CREATE EXTENSION vector;`.
+3. Set `RAG_MODEL_DIR` to a folder outside the repository. The `rag` image sets
+   it to `/rag-model`, where the commands below mount a volume.
+4. Build the index, with the application's own settings and `RAG` still off:
+
+   ```sh
+   python -m mathutrice.rag.index docs/ft-math-courses
+   ```
+
+   With the container:
+
+   ```sh
+   docker run --rm --env-file .env -v mathutrice-rag-model:/rag-model \
+     mathutrice-rag python -m mathutrice.rag.index docs/ft-math-courses
+   ```
+
+   If the database is in another container, add `--network` with its network
+   here and in step 5.
+
+   The first run downloads the embedding model, about 240 MB, from
+   `huggingface.co`, at a fixed revision. Without that access, copy the folder
+   from another machine. The command lists the passages of each notion and the
+   files it skipped. A failure keeps the previous index.
+5. Set `RAG=on` and start the application again. With the container, replace it
+   by one of the `rag` image, with both volumes: `docker restart` would keep
+   `RAG=off`.
+
+   ```sh
+   docker stop mathutrice
+   docker rm mathutrice
+   docker run -d --name mathutrice --env-file .env -v mathutrice-data:/data \
+     -v mathutrice-rag-model:/rag-model -p 127.0.0.1:8000:8000 mathutrice-rag
+   ```
+
+   The application reads the passages once, when it starts: restart it after
+   each new index, and here `docker restart mathutrice` is enough. Starting
+   takes more memory, for the model: 640 MB were measured on a Mac, against
+   200 MB without RAG.
+
+`GET /health` answers without a sign-in: `{"rag": "off"}`, or
+`{"rag": "on", "passages": 166}`.
+
+With `RAG=on`, the application exits with code 1 and one sentence when the
+database is not PostgreSQL, a library is missing, the index is missing, empty or
+built with another model, or the model is not in `RAG_MODEL_DIR`.
+
+To add a course, put a PDF in the folder of its notion and build the index
+again. It must hold text: a scan is skipped. Exponents and fractions are often
+lost when the text is extracted, and the prompt tells the LLM so.
+
+A backup of this database holds the extension, so the server it is restored on
+needs pgvector.
 
 ## Data, backup and restore
 
@@ -295,6 +363,11 @@ The database, on PostgreSQL:
 pg_restore --no-owner --no-comments --exit-on-error --dbname="$PG_URL" mathutrice.dump
 ```
 
+If the database held the [RAG](#course-passages-in-the-questions-rag) index and
+the application's account may not create an extension, an administrator first
+runs `CREATE EXTENSION vector;` in the empty database. `--no-comments` is needed
+there: only the extension's owner may restore its comment.
+
 ## Change the database
 
 A change to `models.py` needs a migration, a file in
@@ -364,6 +437,7 @@ mathutrice/            the application package
   conversations/       the chat, its conversations, and their cleanup after 24 hours
   uploads/             the PDFs teachers upload
   pages/               the home, teacher, module and QCM pages
+  rag/                 the course passages put in the prompts, and their index
   settings/            reads and checks every environment variable, once
   migrations/          the database's successive versions, applied at startup
   models.py            the SQLModel tables
@@ -406,7 +480,9 @@ The tests need no `.env`, no key and no network. Each test that uses the
 `db` fixture gets an empty SQLite database; with `TEST_POSTGRES_URL` set to a
 PostgreSQL server's SQLAlchemy URL, it gets a schema of its own there instead,
 dropped at the end. New tests are written with pytest, which runs the older
-`unittest` ones too. ruff's rules are in
+`unittest` ones too. The RAG tests also need `uv sync --extra rag` and pgvector,
+and the one that runs the real model needs `RAG_MODEL_DIR`; without them they are
+skipped. ruff's rules are in
 `pyproject.toml`. These commands run with the two checks above on every push and
 every pull request, in `.github/workflows/architecture.yml`.
 

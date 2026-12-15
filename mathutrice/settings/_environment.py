@@ -91,3 +91,17 @@ POSTHOG_ENVIRONMENT = _stripped("POSTHOG_ENVIRONMENT")
 if POSTHOG_PROJECT_TOKEN:
     _require(POSTHOG_HOST=POSTHOG_HOST)
     _require(POSTHOG_ENVIRONMENT=POSTHOG_ENVIRONMENT)
+
+_rag = _stripped("RAG").lower() or "off"
+
+if _rag not in ("on", "off"):
+    sys.exit(f"RAG invalid: {os.getenv('RAG')!r} (expected 'on' or 'off')")
+
+RAG = _rag == "on"
+RAG_MODEL_DIR = _stripped("RAG_MODEL_DIR") or None
+
+if RAG:
+    if make_url(DATABASE_URL).get_backend_name() != "postgresql":
+        sys.exit("RAG=on needs PostgreSQL: see DATABASE_URL")
+
+    _require(RAG_MODEL_DIR=RAG_MODEL_DIR)

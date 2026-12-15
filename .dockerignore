@@ -6,6 +6,7 @@
 !uv.lock
 !.python-version
 !mathutrice
+!docs/ft-math-courses
 
 # Runtime data and local leftovers inside the package.
 mathutrice/rag_documents

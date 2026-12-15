@@ -2,7 +2,7 @@
 
 The aim is that you learn everything a package here offers by reading **one**
 file — its `__init__.py` — and can trust that reading. `auth`, `conversations`,
-`migrations`, `pages`, `sessions`, `settings` and `uploads` have such an
+`migrations`, `pages`, `rag`, `sessions`, `settings` and `uploads` have such an
 interface, listed in `__all__`. `fonctions_python` and `lacune_evaluation` do not yet, and callers
 import their modules directly. What is checked for all of them is the boundary:
 `tach check` fails on any import that reaches a private name from outside its

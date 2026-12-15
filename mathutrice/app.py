@@ -5,7 +5,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from contextlib import asynccontextmanager
 from mathutrice.database import engine
 from apscheduler.schedulers.background import BackgroundScheduler
-from mathutrice import migrations, production_signals, settings
+from mathutrice import migrations, production_signals, rag, settings
 from mathutrice.auth import router as auth_router
 from mathutrice.conversations import router as conversations_router
 from mathutrice.conversations.cleanup import cleanup_old_conversations
@@ -133,6 +133,10 @@ async def lifespan(app: FastAPI):
         log_provider.shutdown()
 
 
+if settings.RAG:
+    rag.start(engine)
+
+
 app = FastAPI(
     lifespan=lifespan, dependencies=[Depends(start_the_request_deadline)]
 )
@@ -189,6 +193,11 @@ app.mount(
     StaticFiles(directory=os.path.join(BASE_DIR, "static")),
     name="static",
 )
+
+
+@app.get("/health")
+def health():
+    return rag.status()
 
 
 app.include_router(auth_router)

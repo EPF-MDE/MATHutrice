@@ -1,3 +1,4 @@
+from mathutrice import rag
 from mathutrice.fonctions_python.base_generator import (
     call_llm,
     generate_test,
@@ -17,7 +18,7 @@ QCM_FORMAT = """
 """
 
 
-def build_prompt(notion_nom: str, competence: dict) -> str:
+def build_prompt(notion_nom: str, competence: dict, contexte: str = "") -> str:
     return f"""
 Tu es un tuteur de mathématiques pour des étudiants de première année d'université.
 Ta tâche est de générer UNE question QCM de mathématiques.
@@ -38,7 +39,7 @@ Contraintes pédagogiques :
 - Les 3 mauvaises réponses doivent être plausibles et liées à des erreurs fréquentes.
 - Évite les questions trop générales : l'exercice doit permettre de vérifier si la compétence est maîtrisée.
 
-Règles de sortie — TRÈS IMPORTANT :
+{contexte}Règles de sortie — TRÈS IMPORTANT :
 - Réponds UNIQUEMENT avec un JSON valide, rien d'autre.
 - Pas de texte avant ou après le JSON.
 - Pas de markdown, pas de balises ```json.
@@ -77,7 +78,11 @@ def parse_and_validate(raw: str) -> dict:
 
 
 def generate_qcm_question(notion_nom: str, competence: dict) -> dict | None:
-    prompt = build_prompt(notion_nom=notion_nom, competence=competence)
+    prompt = build_prompt(
+        notion_nom=notion_nom,
+        competence=competence,
+        contexte=rag.context_for([competence]),
+    )
 
     return call_llm(prompt, notion_nom, parse_and_validate, apply_verification)
 
