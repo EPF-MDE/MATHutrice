@@ -342,7 +342,7 @@ class ProductionSignalsLogExport(unittest.TestCase):
         )
 
         with mock.patch.object(base_generator, "client", _llm_replying(reply)):
-            base_generator.call_mistral("p", "n", qcm_generator.parse_and_validate)
+            base_generator.call_llm("p", "n", qcm_generator.parse_and_validate)
 
         exported = "\n".join(self.exported_bodies())
         self.assertIn("'answer' doit être identique", exported)

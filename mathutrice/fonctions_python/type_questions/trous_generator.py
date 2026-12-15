@@ -19,7 +19,7 @@ La correction utilise la même logique double-passe que le QRO
 """
 
 from mathutrice.fonctions_python.base_generator import (
-    call_mistral,
+    call_llm,
     generate_test,
     display_score,
     print_test_header,
@@ -146,7 +146,7 @@ def parse_and_validate(raw: str) -> dict:
 def generate_trous_question(notion: str, niveau: str) -> dict | None:
     """Génère un exercice phrases à trous validé. Retourne None si échec."""
     prompt = build_prompt(notion, niveau)
-    return call_mistral(prompt, notion, parse_and_validate)
+    return call_llm(prompt, notion, parse_and_validate)
 
 
 def generate_trous_test(notion: str, niveau: str, n: int) -> list[dict]:

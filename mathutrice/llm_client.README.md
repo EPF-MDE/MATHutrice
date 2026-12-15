@@ -28,23 +28,19 @@ no such number has been written down.
 
 ## The call sites
 
-There are **eight**, and each handles its errors differently. (The
-`chatbot_example.py` and `chat_stream_example.py` scripts also call an LLM, but
-build their own `mistralai` client and are not reached at runtime, so they are
-not among the eight and would not be covered by a seam here.)
+There are **seven**, and each handles its errors differently.
 
 | Call site | On failure |
 | --- | --- |
 | `app.py` — `feedback_endpoint` (`POST /session/feedback`) | caught by the endpoint's outer `except Exception`, prints a traceback, returns HTTP 500 |
 | `fonctions_python/chatbot.py` — `chat_stream_with_history` | `except Exception` yields `f"Erreur: {e}"` **into the stream**, so the error text reaches the user as if it were the answer; the failure is also reported to PostHog when it is on |
 | `fonctions_python/chatbot.py` — `chat` (legacy) | `except Exception` pops the history entry, returns `f"Erreur: {e}"` as the reply |
-| `fonctions_python/chatbot.py` — `chat_stream` (legacy) | `except Exception` pops the history entry, yields the error text into the stream |
-| `fonctions_python/base_generator.py` — `call_mistral` | catches `ValueError` only, retries up to `MAX_RETRIES`; an API error is not a `ValueError` and escapes the retry loop |
+| `fonctions_python/base_generator.py` — `call_llm` | catches `ValueError` only, retries up to `MAX_RETRIES`; an API error is not a `ValueError` and escapes the retry loop |
 | `fonctions_python/type_questions/qro_generator.py` — `is_correct_llm` | `except Exception` logs a warning and falls back to the plain string comparison |
 | `lacune_evaluation/LLM_as_Evaluator.py` — `detecter_competences` | no handling; propagates to the caller |
 | `lacune_evaluation/LLM_as_Evaluator.py` — `analyser_lacunes` | no handling; propagates to the caller |
 
-Three of them turn a failure into a user-visible message that looks like a tutor's
+Two of them turn a failure into a user-visible message that looks like a tutor's
 answer. Two let it propagate untouched. One catches a type of error that an API
 call does not raise. They do not agree on what a failed call means, and there is
 no single place where that question could be answered.
@@ -53,7 +49,7 @@ no single place where that question could be answered.
 
 **The number.** How long a user should wait before the application gives up is
 a product decision, and it belongs in a design document written by whoever makes
-it — alongside what happens when that limit is reached, and what the eight call
+it — alongside what happens when that limit is reached, and what the seven call
 sites above should do instead of what they do now. This README states the
 problem and stops there on purpose. Putting a number here would answer it
 before it has been asked.

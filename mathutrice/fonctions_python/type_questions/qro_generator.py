@@ -13,7 +13,7 @@ La correction se fait par comparaison souple (normalisation de la chaîne)
 """
 
 from mathutrice.fonctions_python.base_generator import (
-    call_mistral,
+    call_llm,
     generate_test,
     display_score,
     print_test_header,
@@ -190,7 +190,7 @@ def evaluate_answer(q: dict, user_answer: str) -> tuple[bool, str]:
 # def generate_qro_question(notion: str, niveau: str) -> dict | None:
 #     """Génère une question QRO validée. Retourne None si échec."""
 #     prompt = build_prompt(notion, niveau)
-#     return call_mistral(prompt, notion, parse_and_validate)
+#     return call_llm(prompt, notion, parse_and_validate)
 
 
 # def generate_qro_test(notion: str, niveau: str, n: int) -> list[dict]:
@@ -203,7 +203,7 @@ def generate_qro_question(notion_nom: str, competence: dict) -> dict | None:
 
     prompt = build_prompt(notion_nom=notion_nom, competence=competence)
 
-    return call_mistral(prompt, notion_nom, parse_and_validate)
+    return call_llm(prompt, notion_nom, parse_and_validate)
 
 
 def generate_qro_test(notion_nom: str, competences: list[dict]) -> list[dict]:

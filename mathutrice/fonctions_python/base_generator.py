@@ -5,7 +5,7 @@ Contient :
   - Configuration LLM (client, modèle, retries)
   - clean_json()       : nettoyage de la réponse brute
   - parse_json()       : parsing JSON avec message d'erreur clair
-  - call_mistral()     : appel API avec retry automatique
+  - call_llm()         : appel API avec retry automatique
   - run_test()         : boucle de test console + score final (générique)
   - display_score()    : affichage du score final
 
@@ -67,7 +67,7 @@ def parse_json(raw: str) -> dict:
 # ─── APPEL MISTRAL AVEC RETRY ─────────────────────────────────────────────────
 
 
-def call_mistral(
+def call_llm(
     prompt: str, notion: str, parse_and_validate, post_process=None
 ) -> dict | None:
     """

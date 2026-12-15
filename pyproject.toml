@@ -5,7 +5,6 @@ description = "LLM-based tutor that helps EPF first-year students practise mathe
 license = "MIT"
 requires-python = ">=3.14,<3.15"
 dependencies = [
-    "mistralai==1.12.3",
     "openai==3.14.1",
     "fastapi[standard]==0.129.0",
     "jinja2==3.1.6",

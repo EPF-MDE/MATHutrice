@@ -13,7 +13,7 @@ Les réponses fausses de Mistral sont corrigées automatiquement.
 """
 
 from mathutrice.fonctions_python.base_generator import (
-    call_mistral,
+    call_llm,
     generate_test,
     display_score,
     print_question_header,
@@ -117,7 +117,7 @@ def post_process(question: dict) -> dict:
 # def generate_qcm_question(notion: str, niveau: str) -> dict | None:
 #     """Génère une question QCM validée et vérifiée. Retourne None si échec."""
 #     prompt = build_prompt(notion, niveau)
-#     return call_mistral(prompt, notion, parse_and_validate, post_process)
+#     return call_llm(prompt, notion, parse_and_validate, post_process)
 
 
 # def generate_qcm_test(notion: str, niveau: str, n: int) -> list[dict]:
@@ -130,7 +130,7 @@ def generate_qcm_question(notion_nom: str, competence: dict) -> dict | None:
 
     prompt = build_prompt(notion_nom=notion_nom, competence=competence)
 
-    return call_mistral(prompt, notion_nom, parse_and_validate, post_process)
+    return call_llm(prompt, notion_nom, parse_and_validate, post_process)
 
 
 def generate_qcm_test(notion_nom: str, competences: list[dict]) -> list[dict]:

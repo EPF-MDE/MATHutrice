@@ -72,31 +72,6 @@ def chat(user_input: str) -> str:
         return f"Erreur: {str(e)}"
 
 
-def chat_stream(user_input: str):
-    """Version legacy — conservée pour compatibilité"""
-    messages_history.append({"role": "user", "content": user_input})
-    full_response = ""
-
-    try:
-        stream = client.chat.completions.create(
-            model=MODEL, messages=messages_history, stream=True
-        )
-
-        for event in stream:
-            if event.choices and len(event.choices) > 0:
-                delta = event.choices[0].delta
-                if delta.content:
-                    chunk = delta.content
-                    full_response += chunk
-                    yield chunk
-
-        messages_history.append({"role": "assistant", "content": full_response})
-
-    except Exception as e:
-        messages_history.pop()
-        yield f"Erreur: {str(e)}"
-
-
 def reset_conversation():
     """Reinitialise l'historique legacy"""
     global messages_history
