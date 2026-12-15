@@ -1,23 +1,18 @@
-from fastapi import FastAPI, Request, Depends
-from fastapi.responses import (
-    HTMLResponse,
-    RedirectResponse,
-)
+from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.sessions import SessionMiddleware
-from pydantic import BaseModel
 from contextlib import asynccontextmanager
-from sqlmodel import SQLModel, select
-from mathutrice.database import engine, get_session, Session
+from sqlmodel import SQLModel
+from mathutrice.database import engine
 from apscheduler.schedulers.background import BackgroundScheduler
-from mathutrice import models, production_signals, settings
-from mathutrice.auth import get_current_user, router as auth_router
+from mathutrice import production_signals, settings
+from mathutrice.auth import router as auth_router
 from mathutrice.conversations import router as conversations_router
 from mathutrice.conversations.cleanup import cleanup_old_conversations
+from mathutrice.pages import router as pages_router
 from mathutrice.seed import seed_missing
 from mathutrice.sessions import router as sessions_router
-from mathutrice.templating import templates
 from mathutrice.uploads import router as uploads_router
 import posthog
 from posthog import Posthog
@@ -33,7 +28,6 @@ import uvicorn
 import os
 import re
 import logging
-import uuid
 
 
 # ------------------------------------------------------------------
@@ -244,135 +238,7 @@ app.include_router(auth_router)
 app.include_router(sessions_router)
 app.include_router(conversations_router)
 app.include_router(uploads_router)
-
-
-# ------------------------------------------------------------------
-# TEACHER PAGE
-# ------------------------------------------------------------------
-
-
-@app.get("/teacher", response_class=HTMLResponse)
-async def teacher_page(request: Request):
-    user = get_current_user(request)
-
-    if not user:
-        return RedirectResponse("/test_login")
-
-    if user.get("role") not in ("Teacher", "Admin"):
-        return RedirectResponse("/")
-
-    return templates.TemplateResponse(
-        "upload.html",
-        {"request": request},
-    )
-
-
-# ------------------------------------------------------------------
-# HOME
-# ------------------------------------------------------------------
-
-
-@app.get("/", response_class=HTMLResponse)
-async def home_page(
-    request: Request,
-    session: Session = Depends(get_session),
-):
-    user = get_current_user(request)
-
-    if not user:
-        return RedirectResponse("/test_login")
-
-    if user.get("role") == "Teacher":
-        return RedirectResponse("/teacher")
-
-    notions = session.exec(select(models.Notion.notion_id, models.Notion.title)).all()
-
-    return templates.TemplateResponse(
-        "home.html",
-        {
-            "request": request,
-            "notions": notions,
-            "name": user.get("name").split(" ")[0],
-        },
-    )
-
-
-# ------------------------------------------------------------------
-# MODULE PAGE
-# ------------------------------------------------------------------
-
-@app.get("/module", response_class=HTMLResponse)
-async def module_page(
-    request: Request,
-    id: str,
-    session: Session = Depends(get_session),
-):
-    user = get_current_user(request)
-
-    if not user:
-        return RedirectResponse("/test_login")
-
-    if user.get("role") == "Teacher":
-        return RedirectResponse("/teacher")
-
-    try:
-        notion_uuid = uuid.UUID(id)
-    except ValueError:
-        return HTMLResponse(
-            "<h2>Identifiant de module invalide</h2>",
-            status_code=400,
-        )
-
-    notion = session.exec(
-        select(models.Notion).where(models.Notion.notion_id == notion_uuid)
-    ).first()
-
-    if not notion:
-        return HTMLResponse(
-            "<h2>Module introuvable</h2>",
-            status_code=404,
-        )
-
-    return templates.TemplateResponse(
-        "module.html",
-        {
-            "request": request,
-            "notion": notion,
-            "module_id": str(notion.notion_id),
-            "notion_key": notion.referentiel_key,
-        },
-    )
-
-# ------------------------------------------------------------------
-# QCM PAGE
-# ------------------------------------------------------------------
-
-
-@app.get("/qcm", response_class=HTMLResponse)
-async def qcm_page(request: Request):
-    user = get_current_user(request)
-
-    if not user:
-        return RedirectResponse("/test_login")
-
-    if user.get("role") == "Teacher":
-        return RedirectResponse("/teacher")
-
-    return templates.TemplateResponse(
-        "qcm.html",
-        {"request": request},
-    )
-
-
-# ------------------------------------------------------------------
-# Pydantic models
-# ------------------------------------------------------------------
-
-
-class QCMRequest(BaseModel):
-    notion: str = "trigonométrie"
-    niveau: str = "intermédiaire"
-    n: int = 9
+app.include_router(pages_router)
 
 
 # ------------------------------------------------------------------

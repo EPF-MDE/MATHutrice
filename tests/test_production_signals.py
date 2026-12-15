@@ -135,7 +135,7 @@ os.environ.update(
     }
 )
 
-from mathutrice import app, production_signals  # noqa: E402
+from mathutrice import app, models, production_signals  # noqa: E402
 from mathutrice.conversations import cleanup  # noqa: E402
 from mathutrice.fonctions_python import (  # noqa: E402
     base_generator,
@@ -152,7 +152,7 @@ app.create_db_and_tables()
 app.seed_missing(app.engine, demo_accounts=True)
 
 EMAIL = "eleve@epfedu.fr"
-MESSAGE_TABLE = app.models.Message.__tablename__
+MESSAGE_TABLE = models.Message.__tablename__
 POSTHOG_UNSET = {
     "POSTHOG_PROJECT_TOKEN": "",
     "POSTHOG_HOST": "",

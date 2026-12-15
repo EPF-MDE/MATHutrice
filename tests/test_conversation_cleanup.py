@@ -27,7 +27,7 @@ def cleanup(app):
 @pytest.fixture
 def conversation(app):
     """Stores a conversation started, and spoken in, at the given times."""
-    models = app.models
+    from mathutrice import models
 
     def store(started_at, messages=()):
         with Session(app.engine) as session:
@@ -71,7 +71,8 @@ def conversation(app):
 
 def left(app, conversation_id):
     """What remains of it: the conversation, and its number of messages."""
-    models = app.models
+    from mathutrice import models
+
     with Session(app.engine) as session:
         kept = session.get(models.Conversation, conversation_id) is not None
         messages = session.exec(
