@@ -135,8 +135,12 @@ os.environ.update(
     }
 )
 
-from mathutrice import app  # noqa: E402
-from mathutrice.fonctions_python import base_generator, verifier  # noqa: E402
+from mathutrice import app, production_signals  # noqa: E402
+from mathutrice.fonctions_python import (  # noqa: E402
+    base_generator,
+    session_generator,
+    verifier,
+)
 from mathutrice.fonctions_python.type_questions import (  # noqa: E402
     qcm_generator,
     qro_generator,
@@ -363,7 +367,7 @@ class CaughtLLMFailureReport(unittest.TestCase):
             client, provider = app.start_production_signals()
         if provider:
             self.addCleanup(provider.shutdown)
-        patch = mock.patch.object(app, "posthog_client", client)
+        patch = mock.patch.object(production_signals, "posthog_client", client)
         patch.start()
         self.addCleanup(patch.stop)
         return client
@@ -389,7 +393,9 @@ class CaughtLLMFailureReport(unittest.TestCase):
         browser = _signed_in()
 
         with mock.patch.object(
-            app, "build_notion_data_with_scores", side_effect=RuntimeError("scores")
+            session_generator,
+            "get_competence_map_by_codes",
+            side_effect=RuntimeError("scores"),
         ):
             response = browser.get("/session/scores?notion_key=trigonometrie")
         client.shutdown()
@@ -402,7 +408,7 @@ class CaughtLLMFailureReport(unittest.TestCase):
         browser = _signed_in()
 
         with mock.patch.object(
-            app, "evaluate_answer", side_effect=RuntimeError("evaluation")
+            qro_generator, "is_correct_llm", side_effect=RuntimeError("evaluation")
         ):
             response = browser.post(
                 "/session/evaluate_qro",
@@ -463,7 +469,7 @@ class CaughtLLMFailureReport(unittest.TestCase):
             try:
                 raise RuntimeError("cleanup")
             except RuntimeError as e:
-                app.report_caught_exception(e)
+                production_signals.report_caught_exception(e)
 
         with mock.patch.object(
             app, "delete_old_conversations", side_effect=fail_and_report

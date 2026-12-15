@@ -32,7 +32,7 @@ There are **seven**, and each handles its errors differently.
 
 | Call site | On failure |
 | --- | --- |
-| `app.py` — `feedback_endpoint` (`POST /session/feedback`) | caught by the endpoint's outer `except Exception`, prints a traceback, returns HTTP 500 |
+| `sessions/_routes.py` — `feedback_endpoint` (`POST /session/feedback`) | caught by the endpoint's outer `except Exception`, prints a traceback, returns HTTP 500 |
 | `fonctions_python/chatbot.py` — `chat_stream_with_history` | `except Exception` yields `f"Erreur: {e}"` **into the stream**, so the error text reaches the user as if it were the answer; the failure is also reported to PostHog when it is on |
 | `fonctions_python/chatbot.py` — `chat` (legacy) | `except Exception` pops the history entry, returns `f"Erreur: {e}"` as the reply |
 | `fonctions_python/base_generator.py` — `call_llm` | catches `ValueError` only, retries up to `MAX_RETRIES`; an API error is not a `ValueError` and escapes the retry loop |

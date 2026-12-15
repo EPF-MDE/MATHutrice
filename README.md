@@ -147,11 +147,13 @@ user's name, or one derived from the address. Add `-d 'key=…'` when
 mathutrice/            the application package
   app.py               FastAPI routes
   auth/                the sign-in routes, and who is signed in
+  sessions/            the Student session routes: exercises, scores, history
   settings/            reads and checks every environment variable, once
   models.py            the SQLModel tables
   database.py          the engine and session
   referentiel.py       the notions and competences reference data
   templating.py        the page templates and their global values
+  production_signals.py  the PostHog client, and how a caught error is reported
   seed.py              inserts the missing reference data at startup
   llm_client.py        the OpenAI-compatible client every LLM call goes through
   fonctions_python/    exercise generation and correction
