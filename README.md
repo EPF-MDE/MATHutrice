@@ -79,6 +79,9 @@ three `LLM_*` variables.
 Every route that calls the LLM endpoint needs a signed-in user, and answers 401
 otherwise.
 
+A chat conversation is read and continued only by the user who started it: any
+other id answers 404, whether it is someone else's, unknown or malformed.
+
 A session ends after 6 hours without a request, a limit set by EPF's IT manager
 so that a browser left open cannot be used by someone else. It is
 `SESSION_IDLE_SECONDS` in `mathutrice/app.py`, not a variable.
@@ -233,8 +236,11 @@ ruff check
 python scripts/check_comments.py
 ```
 
-The tests need no `.env`, no key and no network. New tests are written with
-pytest, which runs the older `unittest` ones too. ruff's rules are in
+The tests need no `.env`, no key and no network. Each test that uses the
+`db` fixture gets an empty SQLite database; with `TEST_POSTGRES_URL` set to a
+PostgreSQL server's SQLAlchemy URL, it gets a schema of its own there instead,
+dropped at the end. New tests are written with pytest, which runs the older
+`unittest` ones too. ruff's rules are in
 `pyproject.toml`. These commands run with the two checks above on every push and
 every pull request, in `.github/workflows/architecture.yml`.
 

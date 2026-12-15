@@ -1,10 +1,12 @@
 import os
 import sys
 import tempfile
+from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlmodel import Session, SQLModel, create_engine
+from sqlmodel import Session, SQLModel, create_engine, text
 
 TEST_SETTINGS = {
     "PYTHON_DOTENV_DISABLED": "1",
@@ -30,10 +32,35 @@ def app():
 
 
 @pytest.fixture
-def db(app, tmp_path):
+def engine(tmp_path):
+    url = os.environ.get("TEST_POSTGRES_URL")
+
+    if not url:
+        engine = create_engine(f"sqlite:///{tmp_path}/test.db")
+        yield engine
+        engine.dispose()
+        return
+
+    schema = f"test_{uuid4().hex}"
+    server = create_engine(url)
+    with server.begin() as connection:
+        connection.execute(text(f"CREATE SCHEMA {schema}"))
+
+    engine = create_engine(
+        url, connect_args={"options": f"-csearch_path={schema}"}
+    )
+    yield engine
+    engine.dispose()
+
+    with server.begin() as connection:
+        connection.execute(text(f"DROP SCHEMA {schema} CASCADE"))
+    server.dispose()
+
+
+@pytest.fixture
+def db(app, engine):
     from mathutrice.database import get_session
 
-    engine = create_engine(f"sqlite:///{tmp_path}/test.db")
     SQLModel.metadata.create_all(engine)
 
     def session_of_this_test():
@@ -44,7 +71,6 @@ def db(app, tmp_path):
     with Session(engine) as session:
         yield session
     del app.app.dependency_overrides[get_session]
-    engine.dispose()
 
 
 @pytest.fixture
@@ -55,3 +81,19 @@ def browser(app, db, monkeypatch):
     monkeypatch.setattr(settings, "DEV_LOGIN_KEY", None)
     monkeypatch.setitem(templates.env.globals, "dev_login_key_set", False)
     return TestClient(app.app, follow_redirects=False)
+
+
+@pytest.fixture
+def llm(app, monkeypatch):
+    from mathutrice.llm_client import client
+
+    received = []
+
+    def create(messages, stream=False, **options):
+        received.append(messages)
+        part = SimpleNamespace(content="réponse")
+        answer = SimpleNamespace(choices=[SimpleNamespace(delta=part, message=part)])
+        return [answer] if stream else answer
+
+    monkeypatch.setattr(client.chat.completions, "create", create)
+    return received

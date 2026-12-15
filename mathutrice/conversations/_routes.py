@@ -91,6 +91,31 @@ async def list_conversations(
     }
 
 
+def find_own_conversation(
+    conversation_id: str, email: str, session: Session
+) -> Optional[models.Conversation]:
+    try:
+        parsed_id = uuid.UUID(conversation_id)
+    except ValueError:
+        return None
+
+    return session.exec(
+        select(models.Conversation)
+        .join(models.User)
+        .where(
+            models.Conversation.conversation_id == parsed_id,
+            models.User.email == email,
+        )
+    ).first()
+
+
+def conversation_not_found():
+    return JSONResponse(
+        status_code=404,
+        content={"detail": "Conversation introuvable"},
+    )
+
+
 @router.get("/conversations/{conversation_id}")
 async def get_conversation(
     request: Request,
@@ -102,21 +127,14 @@ async def get_conversation(
     if not user:
         return JSONResponse(status_code=401, content={"detail": "Non connecté"})
 
-    conv = session.exec(
-        select(models.Conversation).where(
-            models.Conversation.conversation_id == conversation_id
-        )
-    ).first()
+    conv = find_own_conversation(conversation_id, user["email"], session)
 
     if not conv:
-        return JSONResponse(
-            status_code=404,
-            content={"detail": "Conversation introuvable"},
-        )
+        return conversation_not_found()
 
     messages = session.exec(
         select(models.Message)
-        .where(models.Message.conversation_id == conversation_id)
+        .where(models.Message.conversation_id == conv.conversation_id)
         .order_by(models.Message.sent_at.asc())
     ).all()
 
@@ -152,9 +170,16 @@ async def chat_stream_endpoint(
         )
 
     now = datetime.utcnow()
-    conversation_id = data.conversation_id
 
-    if not conversation_id:
+    if data.conversation_id:
+        conv = find_own_conversation(data.conversation_id, user["email"], session)
+
+        if not conv:
+            return conversation_not_found()
+
+        conversation_id = conv.conversation_id
+
+    else:
         conversation_id = uuid.uuid4()
         title = data.message[:47] + "..." if len(data.message) > 47 else data.message
 

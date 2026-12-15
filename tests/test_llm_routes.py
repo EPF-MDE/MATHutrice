@@ -1,5 +1,3 @@
-from types import SimpleNamespace
-
 import pytest
 
 NOTION = "trigonometrie"
@@ -24,22 +22,6 @@ LLM_ROUTES = {
     },
 }
 ANY_BODY = {k: v for body in LLM_ROUTES.values() for k, v in body.items()}
-
-
-@pytest.fixture
-def llm(app, monkeypatch):
-    from mathutrice.llm_client import client
-
-    received = []
-
-    def create(messages, stream=False, **options):
-        received.append(messages)
-        part = SimpleNamespace(content="réponse")
-        answer = SimpleNamespace(choices=[SimpleNamespace(delta=part, message=part)])
-        return [answer] if stream else answer
-
-    monkeypatch.setattr(client.chat.completions, "create", create)
-    return received
 
 
 @pytest.fixture
