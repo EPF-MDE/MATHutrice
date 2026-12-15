@@ -95,3 +95,71 @@ def flat_loop():
 def test_a_flat_loop_stops_whatever_its_depth(loop):
     with pytest.raises(TooLong), limited_time():
         loop()
+
+
+@pytest.mark.parametrize(
+    "text, options, answer",
+    [
+        ("Simplifiez la fraction 6/8", ["6/8", "3/4", "2/3", "1/2"], "3/4"),
+        ("Quelle est la dérivée de f(x) = 2.5x ?", ["2.5", "0", "x", "5"], "2.5"),
+        ("Simplifiez la fraction 6/8", [r"\frac{3}{4}", "3/4", "2/3", "1/2"], "3/4"),
+        ("Dérivée de f(x) = 0.1x^3 ?", ["0", "0.3x^2", "0.1x^2", "3x^2"], "0.3x^2"),
+        ("Simplifiez la fraction 2.5/5", ["1", "0.5", "2", "5"], "0.5"),
+        ("Simplifiez la fraction 0.7/2.1", ["1", "1/3", "7", "3"], "1/3"),
+    ],
+)
+def test_a_right_answer_is_kept(text, options, answer):
+    checked = apply_verification({"question": text, "options": options, "answer": answer})
+
+    assert (checked["answer"], checked["verified"]) == (answer, True)
+
+
+@pytest.mark.parametrize(
+    "text, options, answer",
+    [
+        ("Simplifiez la fraction 6/8", ["6/8", r"\frac{3}{4}", "2/3", "1/2"], r"\frac{3}{4}"),
+        ("Quelle est la dérivée de f(x) = 2,5x ?", ["2,5", "0", "x", "5"], "2,5"),
+        ("Quelle est la dérivée de f(x) = 2,5x ?", ["5/2", "0", "x", "5"], "5/2"),
+        ("Simplifiez la fraction 2,5/5", ["1", "0,5", "2", "5"], "0,5"),
+        ("Simplifiez la fraction 2,5/5", ["1", "1/2", "2", "5"], "1/2"),
+        ("Simplifiez la fraction 5/2,5", ["5/2", "2", "1", "5"], "2"),
+    ],
+)
+def test_an_answer_that_cannot_be_compared_is_left_unverified(text, options, answer):
+    checked = apply_verification({"question": text, "options": options, "answer": answer})
+
+    assert (checked["answer"], checked["verified"]) == (answer, False)
+
+
+@pytest.mark.parametrize(
+    "text, options, answer",
+    [
+        ("Calculer 3/4 ÷ 1/2", ["3/4", "3/2", "3/8", "2/3"], "3/2"),
+        ("Calculer 1/2 × 2/3", ["1/2", "1/3", "3/4", "2/5"], "1/3"),
+        ("Calculer (1/2)^3", ["1/2", "1/8", "1/6", "3/2"], "1/8"),
+        ("Quel est l'inverse de la fraction 3/4 ?", ["3/4", "4/3", "1/4", "1/3"], "4/3"),
+        ("Calculer cos(π/3) + sin(π/6).", ["1/2", "1", "0", "2"], "1"),
+        ("f(x) = x^3, dérivée seconde ?", ["3x^2", "6x", "x^2", "6"], "6x"),
+        ("Module de z = 3+4i au carré ?", ["5", "25", "7", "1"], "25"),
+    ],
+)
+def test_a_right_answer_to_more_than_the_formula_read_is_kept(text, options, answer):
+    checked = apply_verification({"question": text, "options": options, "answer": answer})
+
+    assert (checked["answer"], checked["verified"]) == (answer, False)
+
+
+@pytest.mark.parametrize(
+    "text, options, wrong",
+    [
+        ("Simplifiez la fraction 6/8", ["2/3", "3/4", "1/2", "4/6"], "2/3"),
+        ("Quelle est la dérivée de f(x) = 2.5x ?", ["0", "2.5", "x", "5"], "0"),
+        ("Simplifiez la fraction 2.5/5", ["1", "0.5", "2", "5"], "1"),
+        ("Simplifiez la fraction 6/8", [r"\frac{3}{4}", "3/4", "2/3", "1/2"], "1/2"),
+    ],
+)
+def test_a_wrong_answer_is_kept_and_left_unverified(text, options, wrong):
+    checked = apply_verification({"question": text, "options": options, "answer": wrong})
+
+    assert (checked["answer"], checked["verified"]) == (wrong, False)
+    assert checked["unverified_reason"]

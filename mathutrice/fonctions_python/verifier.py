@@ -11,7 +11,7 @@ from tokenize import TokenError
 import sympy
 from sympy import (
     sympify, simplify, trigsimp, cancel, cos, sin, tan, pi, sqrt, I,
-    Rational, symbols, diff, expand, Abs, arg, conjugate, im, re as Re,
+    Rational, symbols, diff, expand, nsimplify, Abs, arg, conjugate, im, re as Re,
     SympifyError
 )
 from sympy.parsing.sympy_parser import (
@@ -199,15 +199,11 @@ def verify_trigonometrie(question: str, options: list[str], answer: str) -> dict
     if matching == answer:
         return {"status": "correct"}
     else:
-        return {
-            "status": "wrong",
-            "computed_answer": matching,
-            "reason": f"Mistral dit '{answer}', SymPy calcule '{matching}' ({computed})"
-        }
+        return {"status": "disagreement", "reason": "SymPy contredit la réponse"}
 
 
 def verify_derivee(question: str, options: list[str], answer: str) -> dict:
-    pattern = r"f\s*\(x\)\s*=\s*([^\n,\.?]+)"
+    pattern = r"f\s*\(x\)\s*=\s*((?:[^\n,.?]|[.,](?=\d))+)"
     match = re.search(pattern, question, re.IGNORECASE)
 
     if not match:
@@ -220,7 +216,7 @@ def verify_derivee(question: str, options: list[str], answer: str) -> dict:
         return {"status": "unverifiable", "reason": f"Expression non parseable : '{expr_str}'"}
 
     try:
-        computed = diff(expr, x)
+        computed = diff(nsimplify(expr, rational=True), x)
         computed = simplify(computed)
     except Exception as e:
         return {"status": "unverifiable", "reason": f"Dérivée échouée : {e}"}
@@ -236,15 +232,12 @@ def verify_derivee(question: str, options: list[str], answer: str) -> dict:
     if matching == answer:
         return {"status": "correct"}
     else:
-        return {
-            "status": "wrong",
-            "computed_answer": matching,
-            "reason": f"Mistral dit '{answer}', SymPy dérive '{matching}' ({computed})"
-        }
+        return {"status": "disagreement", "reason": "SymPy contredit la réponse"}
 
 
 def verify_fraction(question: str, options: list[str], answer: str) -> dict:
-    pattern = r"([\d\s\+\-\*\/\(\)]+\/[\d\s\+\-\*\/\(\)]+)"
+    part = r"(?:[\d\s\+\-\*\/\(\)]|[.,](?=\d))+"
+    pattern = rf"({part}\/{part})"
     match = re.search(pattern, question)
 
     if not match:
@@ -257,7 +250,7 @@ def verify_fraction(question: str, options: list[str], answer: str) -> dict:
         return {"status": "unverifiable", "reason": f"Fraction non parseable : '{expr_str}'"}
 
     try:
-        computed = cancel(expr)
+        computed = cancel(nsimplify(expr, rational=True))
     except Exception as e:
         return {"status": "unverifiable", "reason": f"Simplification échouée : {e}"}
 
@@ -272,11 +265,7 @@ def verify_fraction(question: str, options: list[str], answer: str) -> dict:
     if matching == answer:
         return {"status": "correct"}
     else:
-        return {
-            "status": "wrong",
-            "computed_answer": matching,
-            "reason": f"Mistral dit '{answer}', SymPy calcule '{matching}' ({computed})"
-        }
+        return {"status": "disagreement", "reason": "SymPy contredit la réponse"}
 
 
 def verify_complexe(question: str, options: list[str], answer: str) -> dict:
@@ -321,17 +310,13 @@ def verify_complexe(question: str, options: list[str], answer: str) -> dict:
     if matching == answer:
         return {"status": "correct"}
     else:
-        return {
-            "status": "wrong",
-            "computed_answer": matching,
-            "reason": f"Mistral dit '{answer}', SymPy calcule '{matching}' ({computed})"
-        }
+        return {"status": "disagreement", "reason": "SymPy contredit la réponse"}
 
 
 def verify_question(q: dict) -> dict:
     question = q["question"]
-    options  = q["options"]
     answer   = q["answer"]
+    options  = sorted(q["options"], key=lambda option: option != answer)
 
     if len(question) > MAX_QUESTION_LENGTH:
         return {"status": "unverifiable", "reason": "Question trop longue"}
@@ -352,6 +337,8 @@ def verify_question(q: dict) -> dict:
     try:
         with limited_time():
             result = verifiers[question_type](question, options, answer)
+            if result["status"] == "disagreement" and parse_expression(answer) is None:
+                result = {"status": "unverifiable", "reason": "Réponse non parseable"}
     except TooLong:
         result = {"status": "unverifiable", "reason": "Calcul SymPy trop long"}
     except Exception as e:
@@ -361,8 +348,8 @@ def verify_question(q: dict) -> dict:
     status = result["status"]
     if status == "correct":
         logger.info(f"✅ Vérifié correct")
-    elif status == "wrong":
-        logger.warning(f"⚠  Réponse corrigée ({question_type})")
+    elif status == "disagreement":
+        logger.warning(f"⚠  SymPy contredit la réponse ({question_type})")
     else:
         logger.debug(f"🔵 Non vérifiable : {result.get('reason', '')}")
 
@@ -375,13 +362,7 @@ def apply_verification(q: dict) -> dict:
     if result["status"] == "correct":
         return {**q, "verified": True}
 
-    elif result["status"] == "wrong":
-        corrected = {**q, "answer": result["computed_answer"], "verified": True, "corrected": True}
-        logger.warning("Question corrigée automatiquement")
-        return corrected
-
-    else:
-        return {**q, "verified": False, "unverified_reason": result.get("reason", "")}
+    return {**q, "verified": False, "unverified_reason": result["reason"]}
 
 
 if __name__ == "__main__":
@@ -417,14 +398,10 @@ if __name__ == "__main__":
     for i, q in enumerate(test_cases, 1):
         print(f"\nTest {i} : {q['question']}")
         result = apply_verification(q)
-        corrected = result.get("corrected", False)
-        verified  = result.get("verified", False)
 
-        if corrected:
-            print(f"  ⚠  CORRIGÉE → nouvelle answer : '{result['answer']}'")
-        elif verified:
+        if result["verified"]:
             print(f"  ✅ VALIDÉE  → answer : '{result['answer']}'")
         else:
-            print(f"  🔵 NON VÉRIFIABLE → {result.get('unverified_reason', '')}")
+            print(f"  🔵 NON VÉRIFIÉE → {result['unverified_reason']}")
 
     print("\n" + "═" * 60 + "\n")

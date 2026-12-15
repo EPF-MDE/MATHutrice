@@ -281,20 +281,20 @@ class ProductionSignalsLogExport(unittest.TestCase):
         self.assertIn(f"{len(reply)} caractères", exported)
         self.assertNotIn("réponse-élève", exported)
 
-    def test_a_corrected_question_is_exported_without_its_answers(self):
+    def test_a_disagreement_is_exported_without_the_answers(self):
         question = {
             "question": "Quelle est la valeur de cos(π/2) ?",
             "options": ["0", "réponse-fausse"],
             "answer": "réponse-fausse",
         }
-        wrong = {"status": "wrong", "computed_answer": "réponse-juste"}
+        disagreement = {"status": "disagreement", "reason": "réponse-juste"}
 
-        with mock.patch.object(verifier, "verify_trigonometrie", return_value=wrong):
-            corrected = verifier.apply_verification(question)
+        with mock.patch.object(verifier, "verify_trigonometrie", return_value=disagreement):
+            checked = verifier.apply_verification(question)
 
-        self.assertEqual(corrected["answer"], "réponse-juste")
+        self.assertEqual(checked["answer"], "réponse-fausse")
         exported = "\n".join(self.exported_bodies())
-        self.assertIn("corrigée", exported)
+        self.assertIn("SymPy contredit la réponse (trigonometrie)", exported)
         self.assertNotIn("réponse-", exported)
 
     def test_a_failed_verification_is_exported_by_its_type_only(self):

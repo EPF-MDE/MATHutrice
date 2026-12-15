@@ -4,7 +4,6 @@ from mathutrice.fonctions_python.base_generator import (
     display_score,
     print_question_header,
     parse_json,
-    logger,
 )
 from mathutrice.fonctions_python.verifier import apply_verification
 
@@ -77,17 +76,10 @@ def parse_and_validate(raw: str) -> dict:
     return {"question": question, "options": options, "answer": answer.strip()}
 
 
-def post_process(question: dict) -> dict:
-    question = apply_verification(question)
-    if question.get("corrected"):
-        logger.warning("Réponse de Mistral corrigée par SymPy.")
-    return question
-
-
 def generate_qcm_question(notion_nom: str, competence: dict) -> dict | None:
     prompt = build_prompt(notion_nom=notion_nom, competence=competence)
 
-    return call_llm(prompt, notion_nom, parse_and_validate, post_process)
+    return call_llm(prompt, notion_nom, parse_and_validate, apply_verification)
 
 
 def generate_qcm_test(notion_nom: str, competences: list[dict]) -> list[dict]:
@@ -104,12 +96,7 @@ def generate_qcm_test(notion_nom: str, competences: list[dict]) -> list[dict]:
 
 
 def ask_question(index: int, total: int, q: dict) -> tuple[bool, str]:
-    verified = q.get("verified", False)
-    corrected = q.get("corrected", False)
-
-    if corrected:
-        status = "⚠ corrigée par SymPy"
-    elif verified:
+    if q.get("verified", False):
         status = "✅ vérifiée"
     else:
         status = "🔵 non vérifiée"
