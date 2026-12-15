@@ -28,14 +28,23 @@ REFUSED = [
 ]
 
 
+@pytest.fixture
+def is_allowed_email(app):
+    from mathutrice.auth import is_allowed_email
+
+    return is_allowed_email
+
+
 @pytest.mark.parametrize("email", ACCEPTED)
-def test_an_epf_address_is_allowed_whatever_the_case_of_its_domain(app, email):
-    assert app.is_allowed_email(email) is True
+def test_an_epf_address_is_allowed_whatever_the_case_of_its_domain(
+    is_allowed_email, email
+):
+    assert is_allowed_email(email) is True
 
 
 @pytest.mark.parametrize("email", REFUSED)
-def test_any_other_address_is_refused(app, email):
-    assert app.is_allowed_email(email) is False
+def test_any_other_address_is_refused(is_allowed_email, email):
+    assert is_allowed_email(email) is False
 
 
 def test_an_upper_case_domain_signs_in(app):
