@@ -1,4 +1,5 @@
 import argparse
+import logging
 
 from mathutrice.fonctions_python.type_questions.qcm_generator import (
     generate_qcm_test,
@@ -20,7 +21,10 @@ from mathutrice.lacune_evaluation.LLM_as_Evaluator import (
     diagnostiquer_depuis_competence,
     afficher_resultat,
 )
+from mathutrice.llm_client import LLMError
 from mathutrice.referentiel import REFERENTIEL
+
+logger = logging.getLogger(__name__)
 
 FORMATS = {
     "qcm": (generate_qcm_test, run_qcm),
@@ -104,6 +108,16 @@ def generate_exercise_randomly(
     return questions
 
 
+def generate_what_the_llm_allows(generate, notion_nom: str, choices: list) -> list:
+    questions = []
+    for choice in choices:
+        try:
+            questions.extend(generate(notion_nom, [choice]))
+        except LLMError as error:
+            logger.error(f"Question abandonnée, {type(error).__name__} : {error}")
+    return questions
+
+
 def generate_mixed_test(
     notion: str,
     niveau: str,
@@ -137,7 +151,7 @@ def generate_mixed_test(
     if n_qcm > 0:
         competences_qcm = [choisir_sans_repetition("qcm") for _ in range(n_qcm)]
         competences_qcm = [c for c in competences_qcm if c is not None]
-        qcms = generate_qcm_test(notion_nom, competences_qcm)
+        qcms = generate_what_the_llm_allows(generate_qcm_test, notion_nom, competences_qcm)
         for q in qcms:
             q["type"] = "qcm"
             q["notion_nom"] = notion_nom
@@ -147,7 +161,7 @@ def generate_mixed_test(
     if n_qro > 0:
         competences_qro = [choisir_sans_repetition("qro") for _ in range(n_qro)]
         competences_qro = [c for c in competences_qro if c is not None]
-        qros = generate_qro_test(notion_nom, competences_qro)
+        qros = generate_what_the_llm_allows(generate_qro_test, notion_nom, competences_qro)
         for q in qros:
             q["type"] = "qro"
             q["notion_nom"] = notion_nom
@@ -160,7 +174,9 @@ def generate_mixed_test(
             competences = choisir_sans_repetition("sbs")
             if competences:
                 competences_groupes_sbs.append(competences)
-        steps = generate_steps_test(notion_nom, competences_groupes_sbs)
+        steps = generate_what_the_llm_allows(
+            generate_steps_test, notion_nom, competences_groupes_sbs
+        )
         for q in steps:
             q["type"] = "sbs"
             q["notion_nom"] = notion_nom

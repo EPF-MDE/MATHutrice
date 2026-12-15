@@ -1,4 +1,4 @@
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.sessions import SessionMiddleware
@@ -9,6 +9,7 @@ from mathutrice import migrations, production_signals, settings
 from mathutrice.auth import router as auth_router
 from mathutrice.conversations import router as conversations_router
 from mathutrice.conversations.cleanup import cleanup_old_conversations
+from mathutrice.llm_client import start_the_request_deadline
 from mathutrice.pages import router as pages_router
 from mathutrice.seed import seed_missing
 from mathutrice.sessions import router as sessions_router
@@ -131,7 +132,9 @@ async def lifespan(app: FastAPI):
         log_provider.shutdown()
 
 
-app = FastAPI(lifespan=lifespan)
+app = FastAPI(
+    lifespan=lifespan, dependencies=[Depends(start_the_request_deadline)]
+)
 
 app.add_middleware(
     CORSMiddleware,

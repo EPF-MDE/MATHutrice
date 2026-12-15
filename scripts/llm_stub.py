@@ -34,6 +34,7 @@ class LLMStub:
         self.delay = delay
         self.mode = mode
         self.first_reply_invalid = first_reply_invalid
+        self.retry_after = None
         self.mode_of_call = lambda number: self.mode
         self.released = threading.Event()
         self.lock = threading.Lock()
@@ -78,8 +79,18 @@ class LLMStub:
                     self.send_response(status)
                     kind = "event-stream" if body.get("stream") else "json"
                     self.send_header("Content-Type", f"text/{kind}")
-                    self.send_header("Content-Length", str(len(reply)))
+                    if mode != "keep-alive":
+                        self.send_header("Content-Length", str(len(reply)))
+                    if status == 429 and stub.retry_after is not None:
+                        self.send_header("Retry-After", str(stub.retry_after))
                     self.end_headers()
+                    while mode == "trickle" and not stub.released.wait(0.05):
+                        self.wfile.write(b" ")
+                    if mode == "keep-alive":
+                        for _ in range(120):
+                            if stub.released.wait(0.05):
+                                break
+                            self.wfile.write(b": ping\n\n")
                     self.wfile.write(reply)
                 except OSError:
                     self.close_connection = True
@@ -89,9 +100,11 @@ class LLMStub:
     def _answer(self, body, mode, caller):
         if mode == "hang":
             self.released.wait()
-        elif mode in ("402", "429"):
+        elif mode in ("402", "429", "503"):
             error = {"error": {"message": f"stub {mode}"}}
             return int(mode), json.dumps(error).encode()
+        elif mode == "empty":
+            return 200, b'{"choices": []}'
         else:
             time.sleep(self.delay)
 

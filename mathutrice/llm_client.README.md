@@ -1,62 +1,45 @@
 # The LLM client, `llm_client.py`
 
-This is a candidate seam. It is **named here and not implemented**: nothing in
-this repository places an interface in front of the client or wraps it. What follows is what is true of the code today, so that whoever designs
-the seam designs from facts rather than from a reading of the source.
+Every runtime LLM call goes through `complete` or `stream`, which hold the
+`client` built from the three settings ADR-0002 describes. No other module calls
+it. [ADR 0004](../docs/adr/0004-how-long-a-request-waits-for-the-llm.md) says why
+the limits below are what they are.
 
-## What the seam holds
+## How long a user waits
 
-**How long a user waits for an answer.** Every runtime LLM call goes through the
-`client` built in `llm_client.py` (ADR-0002), and every page that waits on one —
-feedback after an attempt, a generated question, a streamed chat reply — waits
-exactly as long as that client lets it. Change the client and you change the
-wait everywhere; change nothing and the wait is whatever the vendor's library
-decided.
-
-## What the client does today
-
-`llm_client.py` builds one `openai.OpenAI` from the three settings ADR-0002
-describes. What matters here is what it does **not** pass: no `timeout` and no
-`max_retries`. The OpenAI client's documented defaults therefore apply, a
-**ten-minute** timeout and **two** retries, so a hung call can hold a request
-for half an hour or more before anyone hears about it. Nothing in this
-repository says so.
-
-That default is the vendor's, not a decision taken here. No number in this
-repository expresses what the application considers an acceptable wait, because
-no such number has been written down.
+- **One call** lasts at most `LLM_CALL_TIMEOUT` seconds, whole answer included,
+  even if the LLM sends a byte from time to time.
+- **One request** spends at most `LLM_REQUEST_DEADLINE` seconds: its calls, its
+  waits for a place and its pauses before a retry all count. The clock starts
+  with the request, in `start_the_request_deadline`. Outside a request, as on the
+  command line, there is no deadline.
+- **A chat** ends at the deadline too, even if the LLM's server only sends lines
+  that keep the connection open. Before it, a chat ends when the server sends
+  nothing for `LLM_CALL_TIMEOUT`; its whole answer may last longer than that.
+- **Retries**: a 429, a 5xx or a lost connection is tried again twice, after the
+  `Retry-After` the LLM gives, or 1 then 2 seconds. A call that lasted too long,
+  or any other refusal such as a 402, is not. A pause that would pass the deadline
+  is not waited.
 
 At most `LLM_MAX_PARALLEL_CALLS` calls run at once in the whole application; the
-others wait in order of arrival. Every route runs its LLM work in a thread,
-through `in_a_thread` or `each_in_a_thread`, and closes its database session
-first: the event loop and the database connections stay free for other users.
+others wait in order of arrival. A call that pauses gives its place back. Every
+route runs its LLM work in a thread, through `in_a_thread` or `each_in_a_thread`,
+and closes its database session first: the event loop and the database
+connections stay free for other users.
 
-## The call sites
+## What a failure becomes
 
-There are **six**, and each handles its errors differently.
+`LLMError` covers every failure of the LLM or of its limits. An empty reply is a
+`ValueError`, like a reply that is not the JSON asked for.
 
-| Call site | On failure |
+| Who calls | On failure |
 | --- | --- |
-| `sessions/_routes.py` — `feedback_endpoint` (`POST /session/feedback`) | caught by the endpoint's outer `except Exception`, prints a traceback, returns HTTP 500 |
-| `fonctions_python/chatbot.py` — `chat_stream_with_history` | `except Exception` yields `f"Erreur: {e}"` **into the stream**, so the error text reaches the user as if it were the answer; the failure is also reported to PostHog when it is on |
-| `fonctions_python/base_generator.py` — `call_llm` | catches `ValueError` only, retries up to `MAX_RETRIES`; an API error is not a `ValueError` and escapes the retry loop |
-| `fonctions_python/type_questions/qro_generator.py` — `is_correct_llm` | `except Exception` logs a warning and falls back to the plain string comparison |
-| `lacune_evaluation/LLM_as_Evaluator.py` — `detecter_competences` | no handling; propagates to the caller |
-| `lacune_evaluation/LLM_as_Evaluator.py` — `analyser_lacunes` | no handling; propagates to the caller |
-
-One of them turns a failure into a user-visible message that looks like a tutor's
-answer. Two let it propagate untouched. One catches a type of error that an API
-call does not raise. They do not agree on what a failed call means, and there is
-no single place where that question could be answered.
-
-## What is deliberately missing
-
-**The number.** How long a user should wait before the application gives up is
-a product decision, and it belongs in a design document written by whoever makes
-it — alongside what happens when that limit is reached, and what the six call
-sites above should do instead of what they do now. This README states the
-problem and stops there on purpose. Putting a number here would answer it
-before it has been asked.
+| `fonctions_python/base_generator.py`, `call_llm` | An invalid reply is asked again, up to `MAX_RETRIES`. An `LLMError` goes up to the caller |
+| `fonctions_python/main.py`, `generate_mixed_test` | The two tests lose that question, the log says why, the next one is tried. With no question at all the route answers 503 and an error the page shows |
+| `sessions/_routes.py`, the training routes | 500 with the error: an empty list would make the page ask again without end |
+| `sessions/_routes.py`, `feedback_endpoint` | 500 for the feedback itself; the diagnosis that follows is left out |
+| `fonctions_python/chatbot.py`, `chat_stream_with_history` | `Erreur: ...` in the stream, as if it were the answer, and a report to PostHog when it is on |
+| `fonctions_python/type_questions/qro_generator.py`, `is_correct_llm` | A warning, then the plain string comparison |
 
 ## Not to be confused with
 

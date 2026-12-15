@@ -41,6 +41,11 @@ from mathutrice.templating import templates
 router = APIRouter()
 
 
+def no_question_could_be_prepared():
+    error = "Aucune question n'a pu être préparée. Réessaie dans quelques minutes."
+    return JSONResponse(status_code=503, content={"ok": False, "error": error})
+
+
 def get_referentiel():
     return REFERENTIEL
 
@@ -320,6 +325,10 @@ async def positioning_endpoint(
         result = await in_a_thread(
             generate_positioning_session, data.notion_key, notion_data
         )
+
+        if not result["questions"]:
+            return no_question_could_be_prepared()
+
         return {"ok": True, **result}
 
     except ValueError as e:
@@ -1108,6 +1117,10 @@ async def evaluation_endpoint(
                 unique_questions.append(q)
 
         questions = unique_questions
+
+        if not questions:
+            return no_question_could_be_prepared()
+
         random.shuffle(questions)
 
         return {

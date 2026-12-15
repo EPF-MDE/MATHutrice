@@ -66,6 +66,8 @@ Every variable the application reads is listed, with comments, in
 | `LLM_MODEL` | The model served by that endpoint. **Required.** |
 | `LLM_API_KEY` | The key for that endpoint. **Required.** |
 | `LLM_MAX_PARALLEL_CALLS` | LLM calls the whole application makes at the same moment, 16 when unset. The others wait, first come, first served. |
+| `LLM_CALL_TIMEOUT` | Seconds one LLM call may last, 60 when unset. |
+| `LLM_REQUEST_DEADLINE` | Seconds after which a request makes no more LLM call and answers with what it has, 270 when unset. |
 | `SESSION_SECRET` | Signing key for the session cookie. **Required.** |
 | `AUTH_MODE` | `entra` (the default, Microsoft Entra ID) or `dev`. |
 | `DEV_LOGIN_KEY` | Optional shared key protecting the `/dev/login` page. Ignored when `AUTH_MODE=entra`. |
@@ -156,6 +158,9 @@ with code 1.
   redirect any other name to it.
 - **Data**: staging and production share no database. Never copy production's
   to staging: whoever holds staging's `DEV_LOGIN_KEY` can sign in as anyone.
+- **Reverse proxy**: a test is prepared while its request waits, up to
+  `LLM_REQUEST_DEADLINE`. nginx gives up after 60 seconds by default: set
+  `proxy_read_timeout 330s` on `/session/`.
 - **What must persist**: the database and the uploaded PDFs live outside the
   container, as [Data, backup and restore](#data-backup-and-restore) says. The
   rest of the container is lost when it is replaced.
@@ -403,6 +408,20 @@ dropped at the end. New tests are written with pytest, which runs the older
 `unittest` ones too. ruff's rules are in
 `pyproject.toml`. These commands run with the two checks above on every push and
 every pull request, in `.github/workflows/architecture.yml`.
+
+To measure many users at once, or an LLM that fails, start the application on a
+temporary database with a local stand-in for the LLM:
+
+```sh
+python scripts/load_test.py
+python scripts/load_test.py --users 3 --mode hang
+```
+
+By default 30 users ask for a 20-question test at the same moment, with 2.3
+seconds per LLM call. `--mode` is `normal`, `hang`, `429` or `402`, and
+`--database-url` names another empty database, such as a PostgreSQL one. The
+command exits with code 1 when a test takes 300 seconds or more, answers 500, or
+brings neither a question nor an error, or when `GET /` takes a second or more.
 
 `check_comments.py` fails when a Python or shell file of `mathutrice/`, `tests/`
 or `scripts/` holds more comments and docstrings than
