@@ -227,27 +227,28 @@ async def chat_stream_endpoint(
     full_response = []
 
     def save_answer():
-        assistant_msg = models.Message(
-            message_id=uuid.uuid4(),
-            role="assistant",
-            content="".join(full_response),
-            sent_at=datetime.utcnow(),
-            conversation_id=conversation_id,
-        )
-
-        session.add(assistant_msg)
-
-        conv = session.exec(
-            select(models.Conversation).where(
-                models.Conversation.conversation_id == conversation_id
+        with session:
+            assistant_msg = models.Message(
+                message_id=uuid.uuid4(),
+                role="assistant",
+                content="".join(full_response),
+                sent_at=datetime.utcnow(),
+                conversation_id=conversation_id,
             )
-        ).first()
 
-        if conv:
-            conv.updated_at = datetime.utcnow()
-            session.add(conv)
+            session.add(assistant_msg)
 
-        session.commit()
+            conv = session.exec(
+                select(models.Conversation).where(
+                    models.Conversation.conversation_id == conversation_id
+                )
+            ).first()
+
+            if conv:
+                conv.updated_at = datetime.utcnow()
+                session.add(conv)
+
+            session.commit()
 
     async def generate():
         answer = chat_stream_with_history(
