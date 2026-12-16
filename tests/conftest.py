@@ -66,20 +66,14 @@ def engine(tmp_path):
 
 
 @pytest.fixture
-def db(app, engine):
-    from mathutrice import migrations
-    from mathutrice.database import get_session
+def db(app, engine, monkeypatch):
+    from mathutrice import database, migrations
 
     migrations.upgrade(engine)
 
-    def session_of_this_test():
-        with Session(engine) as session:
-            yield session
-
-    app.app.dependency_overrides[get_session] = session_of_this_test
+    monkeypatch.setattr(database, "engine", engine)
     with Session(engine) as session:
         yield session
-    del app.app.dependency_overrides[get_session]
 
 
 @pytest.fixture

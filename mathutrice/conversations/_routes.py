@@ -33,7 +33,7 @@ class ClosingStreamingResponse(StreamingResponse):
 @router.get("/chat", response_class=HTMLResponse)
 async def chat_page(
     request: Request,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ):
     user = get_current_user(request)
 
@@ -62,7 +62,7 @@ class ChatRequest(BaseModel):
 @router.get("/conversations")
 async def list_conversations(
     request: Request,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ):
     user = get_current_user(request)
 
@@ -128,7 +128,7 @@ def conversation_not_found():
 async def get_conversation(
     request: Request,
     conversation_id: str,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ):
     user = get_current_user(request)
 
@@ -160,7 +160,7 @@ async def get_conversation(
 async def chat_stream_endpoint(
     request: Request,
     data: ChatRequest,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ):
     user = get_current_user(request)
 
