@@ -1,5 +1,4 @@
 import random
-import traceback
 import uuid
 from datetime import datetime
 from decimal import Decimal
@@ -21,7 +20,10 @@ from mathutrice.fonctions_python.session_generator import (
     get_competence_map_by_codes,
     init_progressions_for_user,
     is_first_session,
+    masters_everything,
     persist_score_update,
+    split_by_type,
+    without_duplicates,
 )
 from mathutrice.fonctions_python.type_questions.qcm_generator import (
     generate_qcm_test,
@@ -33,12 +35,34 @@ from mathutrice.fonctions_python.type_questions.qro_generator import (
 from mathutrice.lacune_evaluation.LLM_as_Evaluator import (
     diagnostiquer_depuis_competence,
 )
-from mathutrice.llm_client import MODEL, client
+from mathutrice.llm_client import complete, in_a_thread
 from mathutrice.production_signals import report_caught_exception
 from mathutrice.referentiel import REFERENTIEL
 from mathutrice.templating import templates
 
 router = APIRouter()
+
+
+def answer_with_a_test(
+    notion_data: dict, questions: list, n_questions_asked: int, **details
+):
+    numbers = {
+        "n_questions": len(questions),
+        "n_questions_asked": n_questions_asked,
+    }
+    if questions:
+        return {"ok": True, **details, "questions": questions, **numbers}
+
+    mastered = masters_everything(notion_data)
+    if mastered:
+        status = 409
+        error = "Tu maîtrises déjà toutes les compétences de cette notion."
+    else:
+        status = 503
+        error = "Aucune question n'a pu être préparée. Réessaie dans quelques minutes."
+
+    content = {"ok": False, "error": error, "mastered": mastered, **numbers}
+    return JSONResponse(status_code=status, content=content)
 
 
 def get_referentiel():
@@ -217,6 +241,7 @@ async def reset_session_endpoint(
         }
 
     except Exception as e:
+        report_caught_exception(e)
         return JSONResponse(
             status_code=500,
             content={"ok": False, "error": str(e)},
@@ -315,13 +340,19 @@ async def positioning_endpoint(
         )
 
     try:
-        result = generate_positioning_session(data.notion_key, sso_id, session)
-        return {"ok": True, **result}
+        notion_data = build_notion_data_with_scores(data.notion_key, sso_id, session)
+        session.close()
+        result = await in_a_thread(
+            generate_positioning_session, data.notion_key, notion_data
+        )
+
+        return answer_with_a_test(notion_data, **result)
 
     except ValueError as e:
         return JSONResponse(status_code=400, content={"ok": False, "error": str(e)})
 
     except Exception as e:
+        report_caught_exception(e)
         return JSONResponse(status_code=500, content={"ok": False, "error": str(e)})
 
 
@@ -347,13 +378,18 @@ async def next_question_endpoint(
         )
 
     try:
-        result = generate_next_question(data.notion_key, sso_id, session)
+        notion_data = build_notion_data_with_scores(data.notion_key, sso_id, session)
+        session.close()
+        result = await in_a_thread(
+            generate_next_question, data.notion_key, notion_data
+        )
         return {"ok": True, **result}
 
     except ValueError as e:
         return JSONResponse(status_code=400, content={"ok": False, "error": str(e)})
 
     except Exception as e:
+        report_caught_exception(e)
         return JSONResponse(status_code=500, content={"ok": False, "error": str(e)})
 
 
@@ -390,6 +426,7 @@ async def submit_answer_endpoint(
         return {"ok": True, "new_scores": result}
 
     except Exception as e:
+        report_caught_exception(e)
         return JSONResponse(status_code=500, content={"ok": False, "error": str(e)})
 
 
@@ -547,6 +584,7 @@ async def save_session_history_endpoint(
         }
 
     except Exception as e:
+        report_caught_exception(e)
         return JSONResponse(
             status_code=500,
             content={"ok": False, "error": str(e)},
@@ -619,6 +657,7 @@ async def get_session_history_endpoint(
         }
 
     except Exception as e:
+        report_caught_exception(e)
         return JSONResponse(
             status_code=500,
             content={"ok": False, "error": str(e)},
@@ -641,7 +680,9 @@ async def evaluate_qro_endpoint(
             "correct_answer": data.correct_answer,
         }
 
-        correct, feedback = evaluate_answer(q, data.user_answer)
+        correct, feedback = await in_a_thread(
+            evaluate_answer, q, data.user_answer
+        )
 
         return {
             "ok": True,
@@ -691,12 +732,7 @@ async def feedback_endpoint(
             "Ne donne JAMAIS la bonne reponse. Utilise le tu. Sois concis. Pas de JSON ni balises.\n"
         )
 
-        response = client.chat.completions.create(
-            model=MODEL,
-            messages=[{"role": "user", "content": prompt}],
-        )
-
-        feedback = response.choices[0].message.content.strip()
+        feedback = (await in_a_thread(complete, prompt)).strip()
 
         cross_module_reco = None
 
@@ -728,7 +764,10 @@ async def feedback_endpoint(
                         content={"ok": False, "error": "Notion source inconnue"},
                     )
 
-                result_diag = diagnostiquer_depuis_competence(
+                session.close()
+
+                result_diag = await in_a_thread(
+                    diagnostiquer_depuis_competence,
                     notion=data.notion_nom,
                     niveau=data.competence.get("niveau", "basique"),
                     enonce=data.question,
@@ -832,7 +871,7 @@ async def feedback_endpoint(
                         break
 
             except Exception as reco_err:
-                print("Reco error:", reco_err)
+                report_caught_exception(reco_err)
 
         return {
             "ok": True,
@@ -842,8 +881,7 @@ async def feedback_endpoint(
         }
 
     except Exception as e:
-        print("FEEDBACK ERROR:", traceback.format_exc())
-
+        report_caught_exception(e)
         return JSONResponse(
             status_code=500,
             content={"ok": False, "error": str(e)},
@@ -898,10 +936,12 @@ async def next_targeted_endpoint(
                 content={"ok": False, "error": "Compétence inconnue"},
             )
 
+        session.close()
+
         qtype = random.choice(["qcm", "qro"])
 
         if qtype == "qcm":
-            questions = generate_qcm_test(notion_nom, [comp])
+            questions = await in_a_thread(generate_qcm_test, notion_nom, [comp])
 
             if not questions:
                 return JSONResponse(
@@ -913,7 +953,7 @@ async def next_targeted_endpoint(
             question["type"] = "qcm"
 
         else:
-            questions = generate_qro_test(notion_nom, [comp])
+            questions = await in_a_thread(generate_qro_test, notion_nom, [comp])
 
             if not questions:
                 return JSONResponse(
@@ -934,8 +974,7 @@ async def next_targeted_endpoint(
         }
 
     except Exception as e:
-        print("NEXT_TARGETED ERROR:", traceback.format_exc())
-
+        report_caught_exception(e)
         return JSONResponse(
             status_code=500,
             content={"ok": False, "error": str(e)},
@@ -1006,6 +1045,7 @@ async def mark_training_started(
         return {"ok": True}
 
     except Exception as e:
+        report_caught_exception(e)
         return JSONResponse(
             status_code=500,
             content={"ok": False, "error": str(e)},
@@ -1040,70 +1080,31 @@ async def evaluation_endpoint(
         n_sol = max(1, round(n * 0.5))
         n_exp = max(1, n - n_bas - n_sol)
 
-        def split(total):
-            if total <= 0:
-                return 0, 0, 0
-
-            qcm = max(1, round(total * 0.5))
-            qro = max(1, round(total * 0.3))
-            sbs = max(0, total - qcm - qro)
-
-            return qcm, qro, sbs
-
         notion_data = build_notion_data_with_scores(data.notion_key, sso_id, session)
-        notion_nom = notion_data["notion_nom"]
+        session.close()
 
-        q_bas = generate_mixed_test(
-            notion=data.notion_key,
-            niveau="basique",
-            n_qcm=split(n_bas)[0],
-            n_qro=split(n_bas)[1],
-            n_steps=split(n_bas)[2],
-            notion_data_override=notion_data,
-        )
+        questions = []
+        for niveau, total in (("basique", n_bas), ("solide", n_sol), ("expert", n_exp)):
+            n_qcm, n_qro, n_steps = split_by_type(total)
+            questions += await in_a_thread(
+                generate_mixed_test,
+                notion=data.notion_key,
+                niveau=niveau,
+                n_qcm=n_qcm,
+                n_qro=n_qro,
+                n_steps=n_steps,
+                notion_data_override=notion_data,
+            )
 
-        q_sol = generate_mixed_test(
-            notion=data.notion_key,
-            niveau="solide",
-            n_qcm=split(n_sol)[0],
-            n_qro=split(n_sol)[1],
-            n_steps=split(n_sol)[2],
-            notion_data_override=notion_data,
-        )
-
-        q_exp = generate_mixed_test(
-            notion=data.notion_key,
-            niveau="expert",
-            n_qcm=split(n_exp)[0],
-            n_qro=split(n_exp)[1],
-            n_steps=split(n_exp)[2],
-            notion_data_override=notion_data,
-        )
-
-        questions = q_bas + q_sol + q_exp
-
-        seen = set()
-        unique_questions = []
-
-        for q in questions:
-            comp_code = (q.get("competence_cible") or {}).get("code", "")
-            key = comp_code + q.get("type", "")
-
-            if key not in seen:
-                seen.add(key)
-                unique_questions.append(q)
-
-        questions = unique_questions
+        questions = without_duplicates(questions)
         random.shuffle(questions)
 
-        return {
-            "ok": True,
-            "questions": questions,
-            "notion_nom": notion_nom,
-            "n_questions": len(questions),
-        }
+        return answer_with_a_test(
+            notion_data, questions, n, notion_nom=notion_data["notion_nom"]
+        )
 
     except Exception as e:
+        report_caught_exception(e)
         return JSONResponse(status_code=500, content={"ok": False, "error": str(e)})
 
 
@@ -1180,6 +1181,7 @@ async def get_recommendations_endpoint(
         }
 
     except Exception as e:
+        report_caught_exception(e)
         return JSONResponse(
             status_code=500,
             content={"ok": False, "error": str(e)},

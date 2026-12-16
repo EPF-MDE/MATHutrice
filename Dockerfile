@@ -9,7 +9,11 @@
 # AUTH_MODE=dev, where anyone can sign in as anyone, and a public
 # SESSION_SECRET. Never deploy a copy of it: the README's "Deploy" section says
 # what staging and production each set.
-FROM python:3.14.7-slim
+#
+# The `rag` target adds what RAG=on needs, except the model:
+#
+#     docker build --target rag -t mathutrice-rag .
+FROM python:3.14.7-slim AS application
 
 # uv installs the versions in uv.lock, as it does on a contributor's machine.
 COPY --from=ghcr.io/astral-sh/uv:0.12.21 /uv /bin/uv
@@ -32,13 +36,13 @@ RUN uv sync --locked --no-dev --no-install-project
 COPY mathutrice ./mathutrice
 RUN uv sync --locked --no-dev
 
-# The application writes in two places at run time: uploaded PDFs in
-# mathutrice/rag_documents, and the SQLite file when DATABASE_URL points at one
-# in the working directory. The process owns those two directories and nothing
-# else.
+# The application writes uploaded PDFs in UPLOAD_DIR, or mathutrice/rag_documents
+# without it, and the SQLite file where DATABASE_URL points. /data is where a
+# deployment mounts its volume: a new named volume takes its owner from here.
+# The process owns these directories and nothing else.
 RUN useradd --system --no-create-home app \
-    && mkdir mathutrice/rag_documents \
-    && chown app /app mathutrice/rag_documents
+    && mkdir mathutrice/rag_documents /data \
+    && chown app /app mathutrice/rag_documents /data
 USER app
 
 ENV PATH="/app/.venv/bin:$PATH"
@@ -48,3 +52,18 @@ ENV PATH="/app/.venv/bin:$PATH"
 # signal and shuts down cleanly.
 EXPOSE 8000
 CMD ["sh", "-c", "exec uvicorn mathutrice.app:app --host 0.0.0.0 --port \"${PORT:-8000}\""]
+
+# The course PDFs and the optional libraries. The README's "Course passages in
+# the questions (RAG)" says how to build the index. /rag-model is where a volume
+# keeps the model the index command downloads.
+FROM application AS rag
+USER root
+RUN uv sync --locked --no-dev --extra rag
+COPY docs/ft-math-courses ./docs/ft-math-courses
+RUN mkdir /rag-model && chown app /rag-model
+ENV RAG_MODEL_DIR=/rag-model \
+    HF_HOME=/tmp/huggingface
+USER app
+
+# Last, so a build without --target gives the image without RAG.
+FROM application

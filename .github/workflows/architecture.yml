@@ -1,7 +1,8 @@
-# Four jobs. `architecture` runs the two checks documented in
+# Five jobs. `architecture` runs the two checks documented in
 # mathutrice/README.md, "Running the check": every import crossing a package
 # boundary reaches a public name, and no two packages import each other.
-# `tests` runs the test suite, `lint` runs ruff, and `comments` fails on a
+# `tests` runs the test suite on SQLite, without the optional libraries, and
+# `tests-postgresql` runs it on PostgreSQL with them; `lint` runs ruff, and `comments` fails on a
 # comment or a docstring beyond lint-rules/comments-baseline.json. They are the
 # commands a contributor runs locally, so a red run here is reproducible in a
 # terminal.
@@ -55,6 +56,38 @@ jobs:
       # this job needs no secret.
       # pytest runs the `unittest` tests too.
       - run: uv run python -m pytest
+
+  tests-postgresql:
+    name: tests-postgresql
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_PASSWORD: throwaway
+          POSTGRES_DB: mathutrice
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d mathutrice"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_POSTGRES_URL: postgresql+psycopg2://postgres:throwaway@127.0.0.1:5432/mathutrice
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.1.0
+        with:
+          enable-cache: true
+
+      - run: uv sync --locked --extra rag
+
+      # RAG_MODEL_DIR stays unset: the one test of the real model, 240 MB to
+      # download, is skipped. `-rs` lists every skipped test. `--no-sync`: a
+      # plain `uv run` may remove the extra.
+      - run: uv run --no-sync python -m pytest -rs
 
   lint:
     name: lint

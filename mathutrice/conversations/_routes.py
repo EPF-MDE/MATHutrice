@@ -1,4 +1,5 @@
 import uuid
+from contextlib import aclosing
 from datetime import datetime
 from typing import Optional
 
@@ -15,15 +16,18 @@ from sqlmodel import select
 from mathutrice import models
 from mathutrice.auth import get_current_user
 from mathutrice.database import Session, get_session
-from mathutrice.fonctions_python.chatbot import (
-    chat,
-    chat_stream_with_history,
-    reset_conversation,
-)
+from mathutrice.fonctions_python.chatbot import chat_stream_with_history
+from mathutrice.llm_client import each_in_a_thread, in_a_thread
 from mathutrice.production_signals import report_caught_exception
 from mathutrice.templating import templates
 
 router = APIRouter()
+
+
+class ClosingStreamingResponse(StreamingResponse):
+    async def __call__(self, scope, receive, send):
+        async with aclosing(self.body_iterator):
+            await super().__call__(scope, receive, send)
 
 
 @router.get("/chat", response_class=HTMLResponse)
@@ -95,6 +99,31 @@ async def list_conversations(
     }
 
 
+def find_own_conversation(
+    conversation_id: str, email: str, session: Session
+) -> Optional[models.Conversation]:
+    try:
+        parsed_id = uuid.UUID(conversation_id)
+    except ValueError:
+        return None
+
+    return session.exec(
+        select(models.Conversation)
+        .join(models.User)
+        .where(
+            models.Conversation.conversation_id == parsed_id,
+            models.User.email == email,
+        )
+    ).first()
+
+
+def conversation_not_found():
+    return JSONResponse(
+        status_code=404,
+        content={"detail": "Conversation introuvable"},
+    )
+
+
 @router.get("/conversations/{conversation_id}")
 async def get_conversation(
     request: Request,
@@ -106,21 +135,14 @@ async def get_conversation(
     if not user:
         return JSONResponse(status_code=401, content={"detail": "Non connecté"})
 
-    conv = session.exec(
-        select(models.Conversation).where(
-            models.Conversation.conversation_id == conversation_id
-        )
-    ).first()
+    conv = find_own_conversation(conversation_id, user["email"], session)
 
     if not conv:
-        return JSONResponse(
-            status_code=404,
-            content={"detail": "Conversation introuvable"},
-        )
+        return conversation_not_found()
 
     messages = session.exec(
         select(models.Message)
-        .where(models.Message.conversation_id == conversation_id)
+        .where(models.Message.conversation_id == conv.conversation_id)
         .order_by(models.Message.sent_at.asc())
     ).all()
 
@@ -156,9 +178,16 @@ async def chat_stream_endpoint(
         )
 
     now = datetime.utcnow()
-    conversation_id = data.conversation_id
 
-    if not conversation_id:
+    if data.conversation_id:
+        conv = find_own_conversation(data.conversation_id, user["email"], session)
+
+        if not conv:
+            return conversation_not_found()
+
+        conversation_id = conv.conversation_id
+
+    else:
         conversation_id = uuid.uuid4()
         title = data.message[:47] + "..." if len(data.message) > 47 else data.message
 
@@ -193,6 +222,7 @@ async def chat_stream_endpoint(
     ).all()
 
     history = [{"role": m.role, "content": m.content} for m in all_messages[-10:]]
+    session.close()
 
     full_response = []
 
@@ -219,23 +249,26 @@ async def chat_stream_endpoint(
 
         session.commit()
 
-    def generate():
-        for chunk in chat_stream_with_history(
+    async def generate():
+        answer = chat_stream_with_history(
             history, report_failure=report_caught_exception
-        ):
-            full_response.append(chunk)
-            yield f"data: {chunk}\n\n"
+        )
+
+        async with aclosing(each_in_a_thread(answer)) as chunks:
+            async for chunk in chunks:
+                full_response.append(chunk)
+                yield f"data: {chunk}\n\n"
 
         yield f"data: [CONV_ID:{conversation_id}]\n\n"
         yield "data: [DONE]\n\n"
 
         try:
-            save_answer()
+            await in_a_thread(save_answer)
         except Exception as e:
             report_caught_exception(e)
             raise
 
-    return StreamingResponse(
+    return ClosingStreamingResponse(
         generate(),
         media_type="text/event-stream",
         headers={
@@ -244,33 +277,3 @@ async def chat_stream_endpoint(
             "X-Accel-Buffering": "no",
         },
     )
-
-
-@router.post("/chat/reset")
-async def chat_reset_endpoint():
-    reset_conversation()
-
-    return {
-        "ok": True,
-        "message": "Conversation reinitialisee",
-    }
-
-
-@router.post("/chat/complete")
-async def chat_complete_endpoint(data: ChatRequest):
-    try:
-        response = chat(data.message)
-
-        return {
-            "ok": True,
-            "response": response,
-        }
-
-    except Exception as e:
-        return JSONResponse(
-            status_code=500,
-            content={
-                "ok": False,
-                "error": str(e),
-            },
-        )

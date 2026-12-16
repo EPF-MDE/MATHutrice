@@ -110,6 +110,14 @@ class StartupSettings(unittest.TestCase):
             "AUTH_MODE invalid: 'Both' (expected 'entra' or 'dev')",
         )
 
+    def test_refuses_an_llm_time_limit_that_is_not_a_positive_number(self):
+        for name in ("LLM_CALL_TIMEOUT", "LLM_REQUEST_DEADLINE"):
+            with self.subTest(name):
+                self.assert_refused(
+                    LLM_SETTINGS | {"AUTH_MODE": "dev", name: "0"},
+                    f"{name} invalid: '0' (expected a positive number)",
+                )
+
     def test_refuses_to_start_without_the_other_posthog_settings_once_the_token_is_set(self):
         self.assert_each_is_required(
             ("POSTHOG_HOST", "POSTHOG_ENVIRONMENT"),

@@ -2,8 +2,8 @@
 
 The aim is that you learn everything a package here offers by reading **one**
 file — its `__init__.py` — and can trust that reading. `auth`, `conversations`,
-`pages`, `sessions`, `settings` and `uploads` have such an interface, listed in
-`__all__`. `fonctions_python` and `lacune_evaluation` do not yet, and callers
+`migrations`, `pages`, `rag`, `sessions`, `settings` and `uploads` have such an
+interface, listed in `__all__`. `fonctions_python` and `lacune_evaluation` do not yet, and callers
 import their modules directly. What is checked for all of them is the boundary:
 `tach check` fails on any import that reaches a private name from outside its
 package. This is a constraint, not a suggestion.
@@ -70,6 +70,10 @@ uv run python scripts/check_cycles.py
 
 A clean exit means every import in the repo goes through a public surface. A
 violation names the offending import, so there is nothing to hunt for.
+
+`check_cycles.py` looks for import cycles between packages and loose modules, the
+files outside every package such as `models.py`. A cycle from a package to a
+loose module and back fails it.
 
 Both commands also run on every push and every pull request, in
 `.github/workflows/architecture.yml`.

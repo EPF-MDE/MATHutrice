@@ -1273,6 +1273,17 @@
             </div>
         </div>
 
+        <div class="state" id="stateNotice">
+            <div class="eval-card">
+                <div class="eval-title" id="noticeTitle"></div>
+                <div class="eval-sub" id="noticeText"></div>
+                <div class="eval-actions">
+                    <button class="btn-result ghost" onclick="goBack()">← Retour</button>
+                    <button class="btn-result primary" id="noticeStartBtn" onclick="showQuestion()">Commencer →</button>
+                </div>
+            </div>
+        </div>
+
         <div class="state" id="stateQuestion">
             <div class="question-card">
                 <div class="question-header">
@@ -1497,13 +1508,28 @@
         }
 
         // ─── CHARGEMENTS ──────────────────────────────────────────────────
+        function showNotice(title, text, canStart) {
+            document.getElementById('noticeTitle').textContent = title;
+            document.getElementById('noticeText').textContent = text;
+            document.getElementById('noticeStartBtn').style.display = canStart ? '' : 'none';
+            showState('stateNotice');
+        }
+
+        function startTest(data, type) {
+            if (data.mastered) { showNotice('Bravo !', data.error, false); return; }
+            if (!data.ok) throw new Error(data.error || 'Erreur serveur');
+            questions = data.questions; sessionType = type; notionNom = data.notion_nom;
+            currentIndex = 0; updateHeader(); resetAttempts(); saveSession();
+            if (data.n_questions >= data.n_questions_asked) { showQuestion(); return; }
+            const count = data.n_questions + (data.n_questions > 1 ? ' questions' : ' question');
+            showNotice(`${count} sur ${data.n_questions_asked}`, "Ton test est plus court que prévu : les autres questions n'ont pas pu être préparées.", true);
+        }
+
         async function loadPositioning() {
             try {
                 const res = await fetch('/session/positioning', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ notion_key: NOTION_KEY }) });
                 const data = await res.json();
-                if (!data.ok) throw new Error(data.error || 'Erreur serveur');
-                questions = data.questions; sessionType = 'positionnement'; notionNom = data.notion_nom;
-                currentIndex = 0; updateHeader(); resetAttempts(); saveSession(); showQuestion();
+                startTest(data, 'positionnement');
             } catch (e) { document.getElementById('loadingTitle').textContent = 'Erreur : ' + e.message; }
         }
 
@@ -1550,9 +1576,7 @@
             try {
                 const res = await fetch('/session/evaluation', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ notion_key: NOTION_KEY, n_questions: evalNQuestions }) });
                 const data = await res.json();
-                if (!data.ok) throw new Error(data.error || 'Erreur serveur');
-                questions = data.questions; sessionType = 'evaluation'; notionNom = data.notion_nom;
-                currentIndex = 0; updateHeader(); resetAttempts(); saveSession(); showQuestion();
+                startTest(data, 'evaluation');
             } catch (e) { document.getElementById('loadingTitle').textContent = 'Erreur : ' + e.message; }
         }
 

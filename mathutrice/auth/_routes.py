@@ -2,13 +2,14 @@ import hmac
 import json
 import uuid
 from datetime import datetime
+from html import escape
 from typing import Optional
 from urllib.parse import unquote
 
 import msal
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from sqlmodel import select
+from sqlmodel import func, select
 
 from mathutrice import models, settings
 from mathutrice.database import Session, get_session
@@ -100,9 +101,6 @@ async def login(request: Request):
     state = str(uuid.uuid4())
     request.session["oauth_state"] = state
 
-    print("STATE CREATED =", state)
-    print("SESSION AFTER LOGIN =", dict(request.session))
-
     auth_url = msal_app.get_authorization_request_url(
         scopes=SCOPE,
         redirect_uri=settings.REDIRECT_URL,
@@ -120,24 +118,52 @@ def name_from_email(email: str) -> str:
     return local_part.replace(".", " ").replace("_", " ").title()
 
 
+DEV_USERS_PER_ROLE = 50
+
+
+def dev_login_users(session: Session, search: str) -> list[dict]:
+    totals = dict.fromkeys(DEV_ROLES.values(), 0) | dict(
+        session.exec(
+            select(models.User.role, func.count())
+            .group_by(models.User.role)
+            .order_by(models.User.role)
+        ).all()
+    )
+    groups = []
+
+    for role, total in totals.items():
+        matching = select(models.User).where(
+            models.User.role == role,
+            models.User.email.icontains(search, autoescape=True),
+        )
+        users = session.exec(
+            matching.order_by(
+                models.User.last_active.desc().nulls_last(),
+                models.User.name,
+                models.User.email,
+            ).limit(DEV_USERS_PER_ROLE)
+        ).all()
+        found = session.exec(
+            select(func.count()).select_from(matching.subquery())
+        ).one()
+        groups.append({"role": role, "total": total, "found": found, "users": users})
+
+    return groups
+
+
 async def dev_login_page(
     request: Request,
+    q: str = "",
     session: Session = Depends(get_session),
 ):
-    users = session.exec(
-        select(models.User).order_by(models.User.name, models.User.email)
-    ).all()
-
-    users_by_role = {role: [] for role in DEV_ROLES.values()}
-
-    for user in users:
-        users_by_role.setdefault(user.role, []).append(user)
+    search = q.strip()
 
     return templates.TemplateResponse(
         "dev_login.html",
         {
             "request": request,
-            "users_by_role": users_by_role,
+            "groups": dev_login_users(session, search),
+            "search": search,
             "roles": list(DEV_ROLES.values()),
             "current_user": get_current_user(request),
             "key_required": bool(settings.DEV_LOGIN_KEY),
@@ -201,6 +227,14 @@ if settings.AUTH_MODE == "dev":
     router.post("/dev/login")(dev_login)
 
 
+def take_oauth_state(request: Request, received: Optional[str]) -> bool:
+    expected = request.session.pop("oauth_state", None)
+
+    return bool(expected and received) and hmac.compare_digest(
+        received.encode(), expected.encode()
+    )
+
+
 async def auth_callback(
     request: Request,
     code: str = None,
@@ -208,9 +242,18 @@ async def auth_callback(
     error: str = None,
     session: Session = Depends(get_session),
 ):
+    if not take_oauth_state(request, state):
+        return HTMLResponse(
+            """
+            <h2>❌ Connexion expirée ou invalide</h2>
+            <p><a href="/test_login">Recommencer la connexion</a></p>
+            """,
+            status_code=400,
+        )
+
     if error:
         return HTMLResponse(
-            f"<h2>❌ Erreur Azure</h2><pre>{error}</pre>",
+            f"<h2>❌ Erreur Azure</h2><pre>{escape(error)}</pre>",
             status_code=400,
         )
 
@@ -226,7 +269,7 @@ async def auth_callback(
         return HTMLResponse(
             f"""
             <h2>❌ Erreur token</h2>
-            <pre>{json.dumps(result, indent=2)}</pre>
+            <pre>{escape(json.dumps(result, indent=2))}</pre>
             """,
             status_code=400,
         )

@@ -1,3 +1,4 @@
+from mathutrice import rag
 from mathutrice.fonctions_python.base_generator import (
     call_llm,
     generate_test,
@@ -6,9 +7,9 @@ from mathutrice.fonctions_python.base_generator import (
     print_question_header,
     parse_json,
     logger,
-    client,
-    MODEL,
 )
+from mathutrice.llm_client import complete
+from mathutrice.production_signals import described, report_caught_exception
 
 
 QRO_FORMAT = """
@@ -19,7 +20,7 @@ QRO_FORMAT = """
 """
 
 
-def build_prompt(notion_nom: str, competence: dict) -> str:
+def build_prompt(notion_nom: str, competence: dict, contexte: str = "") -> str:
     return f"""
 Tu es un tuteur de mathématiques pour des étudiants de première année d'université.
 Ta tâche est de générer UNE question à réponse ouverte (QRO) de mathématiques.
@@ -39,7 +40,7 @@ Contraintes pédagogiques :
 - Les calculs doivent être mathématiquement corrects.
 - Évite les questions trop générales ou qui nécessitent un long développement.
 
-Règles de sortie — TRÈS IMPORTANT :
+{contexte}Règles de sortie — TRÈS IMPORTANT :
 - Réponds UNIQUEMENT avec un JSON valide, rien d'autre.
 - Pas de texte avant ou après le JSON.
 - Pas de markdown, pas de balises ```json.
@@ -113,19 +114,16 @@ def is_correct_llm(
 ) -> tuple[bool, str]:
     prompt = build_correction_prompt(question, correct_answer, user_answer)
     try:
-        response = client.chat.completions.create(
-            model=MODEL, messages=[{"role": "user", "content": prompt}]
-        )
-        raw = response.choices[0].message.content
-        data = parse_json(raw)
+        data = parse_json(complete(prompt))
 
         correct = bool(data.get("correct", False))
         feedback = data.get("feedback", "").strip()
         return correct, feedback
 
     except Exception as e:
+        report_caught_exception(e)
         logger.warning(
-            f"Correction LLM échouée : {e}. Fallback sur comparaison simple."
+            f"Correction LLM échouée, {described(e)}. Fallback sur comparaison simple."
         )
         return is_correct_simple(user_answer, correct_answer), ""
 
@@ -139,7 +137,11 @@ def evaluate_answer(q: dict, user_answer: str) -> tuple[bool, str]:
 
 
 def generate_qro_question(notion_nom: str, competence: dict) -> dict | None:
-    prompt = build_prompt(notion_nom=notion_nom, competence=competence)
+    prompt = build_prompt(
+        notion_nom=notion_nom,
+        competence=competence,
+        contexte=rag.context_for([competence]),
+    )
 
     return call_llm(prompt, notion_nom, parse_and_validate)
 

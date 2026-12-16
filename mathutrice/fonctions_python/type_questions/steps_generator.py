@@ -1,3 +1,4 @@
+from mathutrice import rag
 from mathutrice.fonctions_python.base_generator import (
     call_llm,
     generate_test,
@@ -32,7 +33,7 @@ STEPS_FORMAT = """
 """
 
 
-def build_prompt(notion_nom: str, competences: list) -> str:
+def build_prompt(notion_nom: str, competences: list, contexte: str = "") -> str:
     return f"""
 Tu es un tuteur de mathématiques pour des étudiants de première année d'université.
 Ta tâche est de générer UN exercice de mathématiques décomposé en étapes.
@@ -64,7 +65,7 @@ Si les compétences ciblées sont :
 Alors l'exercice peut demander de résoudre une équation en commençant par développer,
 puis factoriser, puis utiliser la propriété du produit nul.
 
-Règles de sortie — TRÈS IMPORTANT :
+{contexte}Règles de sortie — TRÈS IMPORTANT :
 - Réponds UNIQUEMENT avec un JSON valide, rien d'autre.
 - Pas de texte avant ou après le JSON.
 - Pas de markdown, pas de balises ```json.
@@ -114,7 +115,11 @@ def parse_and_validate(raw: str) -> dict:
 
 
 def generate_steps_question(notion_nom: str, competences: list[dict]) -> dict | None:
-    prompt = build_prompt(notion_nom=notion_nom, competences=competences)
+    prompt = build_prompt(
+        notion_nom=notion_nom,
+        competences=competences,
+        contexte=rag.context_for(competences),
+    )
 
     return call_llm(prompt, notion_nom, parse_and_validate)
 
