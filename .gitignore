@@ -211,3 +211,14 @@ __marimo__/
 *.lo1
 
 *.pdf
+!docs/ft-math-courses/**/*.pdf
+# Local SQLite database (DATABASE_URL in .env.example), created in the directory the app starts from
+mathutrice.db
+
+# macOS
+.DS_Store
+
+# Claude Code
+#  Local agent state (worktrees, session data). CLAUDE.md at the repository root
+#  is the shared, tracked part; nothing under .claude/ is.
+.claude/

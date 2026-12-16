@@ -1,0 +1,85 @@
+# Four jobs. `architecture` runs the two checks documented in
+# mathutrice/README.md, "Running the check": every import crossing a package
+# boundary reaches a public name, and no two packages import each other.
+# `tests` runs the test suite, `lint` runs ruff, and `comments` fails on a
+# comment or a docstring beyond lint-rules/comments-baseline.json. They are the
+# commands a contributor runs locally, so a red run here is reproducible in a
+# terminal.
+name: Architecture
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  architecture:
+    name: architecture
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # Pinned to a full version: setup-uv publishes no floating `v10` tag.
+      - uses: astral-sh/setup-uv@v10.1.0
+        with:
+          enable-cache: true
+
+      # uv installs the interpreter pinned in .python-version itself, so there
+      # is no separate Python setup step to keep in sync with it. The dev group,
+      # which is where tach lives, is part of a default sync. `--locked`, as in the Dockerfile: a uv.lock that
+      # no longer matches pyproject.toml fails here, not when the image is built.
+      - run: uv sync --locked
+
+      # scripts/check_cycles.py reads the real import graph from `tach map`, and
+      # both commands expect the directory holding tach.toml -- the checkout
+      # root, which is where a step starts.
+      - run: uv run tach check
+
+      - run: uv run python scripts/check_cycles.py
+
+  tests:
+    name: tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.1.0
+        with:
+          enable-cache: true
+
+      - run: uv sync --locked
+
+      # The tests set every setting they need and call no outside service, so
+      # this job needs no secret.
+      # pytest runs the `unittest` tests too.
+      - run: uv run python -m pytest
+
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.1.0
+        with:
+          enable-cache: true
+
+      - run: uv sync --locked
+
+      # The rules are in pyproject.toml, [tool.ruff.lint].
+      - run: uv run ruff check
+
+  comments:
+    name: comments
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.1.0
+        with:
+          enable-cache: true
+
+      # The script needs only the standard library, so no dependency is synced.
+      - run: uv run --no-project python scripts/check_comments.py
