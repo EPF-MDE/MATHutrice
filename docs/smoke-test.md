@@ -47,11 +47,24 @@ Step 4 calls the **LLM endpoint**. An `Erreur: ...` message in the chat means th
 
 ## 4. Check from the command line
 
-With the application running:
+With the application running, sign in as the seeded Student and ask the chat a question:
+
+```sh
+curl -s -o /dev/null -c cookies.txt -d 'email=eleve@epfedu.fr' \
+  http://localhost:8000/dev/login
+curl -sN -b cookies.txt \
+  -H 'Content-Type: application/json' -d '{"message":"bonjour"}' \
+  http://localhost:8000/chat/stream
+rm cookies.txt
+```
+
+Expected: `data: ...` lines holding an answer from the model, then `data: [CONV_ID:...]` and `data: [DONE]`. A `data: Erreur: ...` line means the same as in the browser.
+
+Without the cookie, the chat refuses:
 
 ```sh
 curl -s -H 'Content-Type: application/json' -d '{"message":"bonjour"}' \
-  http://localhost:8000/chat/complete
+  http://localhost:8000/chat/stream
 ```
 
-Expected: `{"ok":true,"response":"..."}` with an answer from the model.
+Expected: `{"detail":"Non connecté"}`.

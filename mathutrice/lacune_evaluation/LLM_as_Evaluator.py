@@ -2,7 +2,7 @@ import json
 import re
 
 from mathutrice.referentiel import REFERENTIEL
-from mathutrice.llm_client import client, MODEL
+from mathutrice.llm_client import complete
 
 
 def _build_flat_competences(referentiel):
@@ -77,10 +77,7 @@ def prompt_detection(notion, enonce, reponse_correcte, toutes_competences):
 def detecter_competences(notion, enonce, reponse_correcte):
     toutes_competences = _build_flat_competences(REFERENTIEL)
     prompt = prompt_detection(notion, enonce, reponse_correcte, toutes_competences)
-    response = client.chat.completions.create(
-        model=MODEL, messages=[{"role": "user", "content": prompt}]
-    )
-    return _parse_json(response.choices[0].message.content)
+    return _parse_json(complete(prompt))
 
 
 FORMAT_DIAGNOSTIC = """{
@@ -192,10 +189,7 @@ def analyser_lacunes(
         nb_tentatives,
         dernieres_erreurs,
     )
-    response = client.chat.completions.create(
-        model=MODEL, messages=[{"role": "user", "content": prompt}]
-    )
-    return _parse_json(response.choices[0].message.content)
+    return _parse_json(complete(prompt))
 
 
 def _build_competences_dict(competences_evaluees, diagnostic):

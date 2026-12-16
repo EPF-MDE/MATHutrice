@@ -1,15 +1,15 @@
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 from contextlib import asynccontextmanager
-from sqlmodel import SQLModel
 from mathutrice.database import engine
 from apscheduler.schedulers.background import BackgroundScheduler
-from mathutrice import production_signals, settings
+from mathutrice import migrations, production_signals, rag, settings
 from mathutrice.auth import router as auth_router
 from mathutrice.conversations import router as conversations_router
 from mathutrice.conversations.cleanup import cleanup_old_conversations
+from mathutrice.llm_client import start_the_request_deadline
 from mathutrice.pages import router as pages_router
 from mathutrice.seed import seed_missing
 from mathutrice.sessions import router as sessions_router
@@ -31,7 +31,7 @@ import logging
 
 
 def create_db_and_tables():
-    SQLModel.metadata.create_all(engine)
+    migrations.upgrade(engine)
 
 
 _is_exportable = logging.Filter("mathutrice")
@@ -79,6 +79,7 @@ def start_production_signals():
         token,
         host=host,
         enable_exception_autocapture=True,
+        before_send=production_signals.without_quoted_texts,
         super_properties={"environment": environment},
     )
 
@@ -132,7 +133,13 @@ async def lifespan(app: FastAPI):
         log_provider.shutdown()
 
 
-app = FastAPI(lifespan=lifespan)
+if settings.RAG:
+    rag.start(engine)
+
+
+app = FastAPI(
+    lifespan=lifespan, dependencies=[Depends(start_the_request_deadline)]
+)
 
 app.add_middleware(
     CORSMiddleware,
@@ -156,6 +163,8 @@ elif settings.DEV_LOGIN_KEY:
 async def posthog_context(request: Request, call_next):
     if not production_signals.posthog_client:
         return await call_next(request)
+
+    production_signals.start_a_request()
 
     with posthog.new_context(client=production_signals.posthog_client):
         user = request.session.get("user")
@@ -184,6 +193,11 @@ app.mount(
     StaticFiles(directory=os.path.join(BASE_DIR, "static")),
     name="static",
 )
+
+
+@app.get("/health")
+def health():
+    return rag.status()
 
 
 app.include_router(auth_router)

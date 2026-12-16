@@ -23,6 +23,13 @@ dependencies = [
     "posthog==7.60.0",
     "opentelemetry-sdk==1.44.0",
     "opentelemetry-exporter-otlp-proto-http==1.44.0",
+    "alembic==1.20.1",
+]
+
+[project.optional-dependencies]
+rag = [
+    "fastembed==0.10.0",
+    "pypdf==7.4.0",
 ]
 
 [build-system]
@@ -35,6 +42,11 @@ module-root = ""
 # Uploaded PDFs are runtime data, not part of the package.
 source-exclude = ["mathutrice/rag_documents"]
 wheel-exclude = ["mathutrice/rag_documents"]
+
+# For the `alembic` command, which writes a migration. The application applies
+# them itself when it starts.
+[tool.alembic]
+script_location = "%(here)s/mathutrice/migrations"
 
 [dependency-groups]
 dev = [

@@ -16,8 +16,8 @@ def _source_roots(config_path: Path) -> list[str]:
     return sorted((root.rstrip("/") for root in roots), key=len, reverse=True)
 
 
-def _package_of(file_path: str, source_roots: list[str]) -> str | None:
-    path = Path(file_path)
+def _node_of(file_path: str, source_roots: list[str]) -> str | None:
+    path = Path(file_path).with_suffix("")
     for root in source_roots:
         if root in (".", ""):
             segments = path.parts
@@ -25,21 +25,21 @@ def _package_of(file_path: str, source_roots: list[str]) -> str | None:
             segments = path.relative_to(root).parts
         else:
             continue
-        return ".".join(segments[:2]) if len(segments) >= 3 else None
+        return ".".join(segments[:2]).removesuffix(".__init__")
     return None
 
 
-def _package_graph(
+def _import_graph(
     dependency_map: dict[str, list[str]], source_roots: list[str]
 ) -> dict[str, set[str]]:
     graph: dict[str, set[str]] = {}
     for importer, imported in dependency_map.items():
-        source = _package_of(importer, source_roots)
+        source = _node_of(importer, source_roots)
         if source is None:
             continue
         targets = graph.setdefault(source, set())
         for target_file in imported:
-            target = _package_of(target_file, source_roots)
+            target = _node_of(target_file, source_roots)
             if target is not None and target != source:
                 targets.add(target)
     return graph
@@ -97,14 +97,14 @@ def main() -> int:
         print(completed.stdout + completed.stderr, file=sys.stderr)
         return completed.returncode
 
-    graph = _package_graph(json.loads(completed.stdout), _source_roots(config_path))
+    graph = _import_graph(json.loads(completed.stdout), _source_roots(config_path))
     cycles = _cycles(graph)
     if not cycles:
-        print("No import cycles between packages.")
+        print("No import cycles between packages or loose modules.")
         return 0
 
     for cycle in cycles:
-        print(f"Circular dependency between packages: {' <-> '.join(cycle)}")
+        print(f"Circular dependency: {' <-> '.join(cycle)}")
     print("\nResolve the cycle, or move the shared code into a package both may depend on.")
     return 1
 
