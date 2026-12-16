@@ -31,7 +31,7 @@ async def teacher_page(request: Request):
 @router.get("/", response_class=HTMLResponse)
 async def home_page(
     request: Request,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ):
     user = get_current_user(request)
 
@@ -57,7 +57,7 @@ async def home_page(
 async def module_page(
     request: Request,
     id: str,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ):
     user = get_current_user(request)
 

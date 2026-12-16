@@ -128,7 +128,7 @@ class EvaluationRequest(BaseModel):
 async def reset_session_endpoint(
     request: Request,
     data: ResetRequest,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ):
     user = get_current_user(request)
 
@@ -265,7 +265,7 @@ async def session_page(request: Request):
 async def check_session(
     request: Request,
     notion_key: str,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ):
     user = get_current_user(request)
 
@@ -322,7 +322,7 @@ async def check_session(
 async def positioning_endpoint(
     request: Request,
     data: SessionRequest,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ):
     user = get_current_user(request)
 
@@ -360,7 +360,7 @@ async def positioning_endpoint(
 async def next_question_endpoint(
     request: Request,
     data: SessionRequest,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ):
     user = get_current_user(request)
 
@@ -397,7 +397,7 @@ async def next_question_endpoint(
 async def submit_answer_endpoint(
     request: Request,
     data: SubmitAnswerRequest,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ):
     user = get_current_user(request)
 
@@ -434,7 +434,7 @@ async def submit_answer_endpoint(
 async def get_scores_endpoint(
     request: Request,
     notion_key: str,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ):
     user = get_current_user(request)
 
@@ -505,7 +505,7 @@ async def get_scores_endpoint(
 async def save_session_history_endpoint(
     request: Request,
     data: SessionHistoryRequest,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ):
     user = get_current_user(request)
 
@@ -595,7 +595,7 @@ async def save_session_history_endpoint(
 async def get_session_history_endpoint(
     request: Request,
     notion_key: str,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ):
     user = get_current_user(request)
 
@@ -700,7 +700,7 @@ async def evaluate_qro_endpoint(
 async def feedback_endpoint(
     request: Request,
     data: FeedbackRequest,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ):
     user = get_current_user(request)
 
@@ -892,7 +892,7 @@ async def feedback_endpoint(
 async def next_targeted_endpoint(
     request: Request,
     data: NextTargetedRequest,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ):
     user = get_current_user(request)
 
@@ -985,7 +985,7 @@ async def next_targeted_endpoint(
 async def mark_training_started(
     request: Request,
     data: TrainingStartedRequest,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ):
     user = get_current_user(request)
 
@@ -1056,7 +1056,7 @@ async def mark_training_started(
 async def evaluation_endpoint(
     request: Request,
     data: EvaluationRequest,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ):
     user = get_current_user(request)
 
@@ -1112,7 +1112,7 @@ async def evaluation_endpoint(
 async def get_recommendations_endpoint(
     request: Request,
     notion_key: str,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ):
     user = get_current_user(request)
 

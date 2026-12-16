@@ -154,7 +154,7 @@ def dev_login_users(session: Session, search: str) -> list[dict]:
 async def dev_login_page(
     request: Request,
     q: str = "",
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ):
     search = q.strip()
 
@@ -177,7 +177,7 @@ async def dev_login(
     name: Optional[str] = Form(None),
     role: Optional[str] = Form(None),
     key: Optional[str] = Form(None),
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ):
     if settings.DEV_LOGIN_KEY and not hmac.compare_digest(
         (key or "").encode(), settings.DEV_LOGIN_KEY.encode()
@@ -240,7 +240,7 @@ async def auth_callback(
     code: str = None,
     state: str = None,
     error: str = None,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ):
     if not take_oauth_state(request, state):
         return HTMLResponse(
@@ -340,7 +340,7 @@ async def stop_impersonate(request: Request):
 async def impersonate(
     request: Request,
     email: str,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_session, scope="function"),
 ):
     current_user = get_current_user(request)
 
