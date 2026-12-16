@@ -525,7 +525,7 @@
 
     const MODULES = [
       {% for notion_id, title in notions %}
-      { id: "{{ notion_id }}", name: "{{ title }}" },
+      { id: "{{ notion_id }}", name: {{ title | tojson }} },
       {% endfor %}
     ];
 
