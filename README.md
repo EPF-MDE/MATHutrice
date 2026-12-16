@@ -162,13 +162,16 @@ with code 1.
   to staging: whoever holds staging's `DEV_LOGIN_KEY` can sign in as anyone.
 - **Reverse proxy**: a test is prepared while its request waits, up to
   `LLM_REQUEST_DEADLINE`. nginx gives up after 60 seconds by default: set
-  `proxy_read_timeout 330s` on `/session/`.
+  `proxy_read_timeout 330s` on `/session/`, and on `/chat/`, which sends
+  nothing until the LLM's first words.
 - **What must persist**: the database and the uploaded PDFs live outside the
   container, as [Data, backup and restore](#data-backup-and-restore) says. The
   rest of the container is lost when it is replaced.
 - **Back up before each deployment**: the new version applies its migrations
   when it starts, and an older version refuses to start on a database they have
-  changed. Going back means restoring that backup with the previous image.
+  changed. Going back means restoring that backup with the previous image:
+  keep it under another name before building the new one, with
+  `docker tag mathutrice mathutrice:previous`.
 - **One worker, one instance**: the hourly cleanup of old conversations runs
   inside the web process, so each environment runs a single container with a
   single worker. The image's `CMD` starts one: do not add `--workers`.
